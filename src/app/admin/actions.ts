@@ -1,0 +1,106 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireStaff } from "@/lib/admin";
+
+type Result = { ok: true } | { ok: false; error: string };
+
+const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
+
+function done(error: { message: string } | null): Result {
+  revalidatePath("/admin", "layout");
+  revalidatePath("/explore");
+  revalidatePath("/library");
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function verifyListing(input: {
+  listingId: string;
+  decision: "approved" | "rejected";
+  condition: number | null;
+  photosMatch: boolean;
+  priceFair: boolean;
+  notes: string;
+}): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(input.listingId)) return { ok: false, error: "Unknown listing." };
+  if (input.decision === "approved" && !(input.condition && input.condition >= 1 && input.condition <= 10)) {
+    return { ok: false, error: "Set the verified condition (1–10) before approving." };
+  }
+  if (input.decision === "rejected" && !input.notes.trim()) {
+    return { ok: false, error: "Tell the seller what to change." };
+  }
+  const { error } = await supabase.rpc("verify_listing", {
+    p_listing: input.listingId,
+    p_decision: input.decision,
+    p_condition: input.condition,
+    p_photos_match: input.photosMatch,
+    p_price_fair: input.priceFair,
+    p_notes: input.notes.trim() || null,
+  });
+  return done(error);
+}
+
+export async function advanceOrder(orderId: string, status: "packed" | "out_for_delivery" | "delivered", note?: string): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(orderId)) return { ok: false, error: "Unknown order." };
+  const { error } = await supabase.rpc("advance_order", { p_order: orderId, p_status: status, p_note: note?.slice(0, 200) || null });
+  return done(error);
+}
+
+export async function cancelOrderAdmin(orderId: string, reason: string): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(orderId)) return { ok: false, error: "Unknown order." };
+  const { error } = await supabase.rpc("cancel_order", { p_order: orderId, p_reason: reason.slice(0, 200) || "Cancelled by Book Bee" });
+  return done(error);
+}
+
+export async function receiveReturn(rentalId: string): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(rentalId)) return { ok: false, error: "Unknown rental." };
+  const { error } = await supabase.rpc("receive_return", { p_rental: rentalId });
+  return done(error);
+}
+
+export async function completeInspection(input: { rentalId: string; condition: number; deduction: number; notes: string }): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(input.rentalId)) return { ok: false, error: "Unknown rental." };
+  if (!(input.condition >= 1 && input.condition <= 10)) return { ok: false, error: "Set the returned condition (1–10)." };
+  if (!(input.deduction >= 0)) return { ok: false, error: "Deduction can't be negative." };
+  if (input.deduction > 0 && !input.notes.trim()) return { ok: false, error: "Describe the damage so the reader knows why." };
+  const { error } = await supabase.rpc("complete_inspection", {
+    p_rental: input.rentalId,
+    p_condition: input.condition,
+    p_deduction: input.deduction,
+    p_notes: input.notes.trim() || null,
+  });
+  return done(error);
+}
+
+export async function setUserRole(userId: string, role: "customer" | "verifier" | "admin"): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(userId)) return { ok: false, error: "Unknown user." };
+  const { error } = await supabase.rpc("set_user_role", { p_user: userId, p_role: role });
+  return done(error);
+}
+
+export async function updateSettings(_: unknown, form: FormData): Promise<Result> {
+  const { supabase, profile } = await requireStaff();
+  if (profile.role !== "admin") return { ok: false, error: "Only admins can change settings." };
+  const pct = (k: string) => Number(form.get(k)) / 100;
+  const amt = (k: string) => Number(form.get(k));
+  const row = {
+    seller_commission_rate: pct("seller_commission"),
+    rental_commission_rate: pct("rental_commission"),
+    platform_fee_rate: pct("platform_fee"),
+    delivery_fee: amt("delivery_fee"),
+    free_delivery_over: amt("free_delivery_over"),
+    late_fee_per_day: amt("late_fee"),
+  };
+  for (const [k, v] of Object.entries(row)) {
+    if (!Number.isFinite(v) || v < 0) return { ok: false, error: `Check ${k.replaceAll("_", " ")}.` };
+    if (k.endsWith("rate") && v > 0.9) return { ok: false, error: "Percentages must be under 90%." };
+  }
+  const { error } = await supabase.from("platform_settings").update(row).eq("id", 1);
+  return done(error);
+}

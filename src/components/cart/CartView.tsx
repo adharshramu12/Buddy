@@ -1,0 +1,118 @@
+"use client";
+
+import Link from "next/link";
+import { useSyncExternalStore } from "react";
+import clsx from "clsx";
+import { toast } from "sonner";
+import { useCart } from "@/lib/cart";
+import { computeTotals, inr } from "@/lib/pricing";
+import type { PlatformSettings } from "@/lib/types";
+import { Cover } from "../Cover";
+import { ButtonLink } from "../ui";
+import { Summary } from "./Summary";
+
+const noop = () => () => {};
+
+export function CartView({ settings }: { settings: PlatformSettings }) {
+  const { lines, remove, setKind, add } = useCart();
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  if (!hydrated) return <div className="h-64" />;
+
+  if (!lines.length) {
+    return (
+      <div className="dashed rounded-3xl py-24 text-center">
+        <p className="display text-3xl">Your bag is empty.</p>
+        <p className="mt-3 text-ink-soft">Find something worth reading.</p>
+        <ButtonLink href="/explore" className="mt-8">
+          Explore books
+        </ButtonLink>
+      </div>
+    );
+  }
+
+  const t = computeTotals(lines, settings);
+  const buys = lines.filter((l) => l.kind === "buy");
+  const rents = lines.filter((l) => l.kind === "rent");
+
+  return (
+    <div className="grid gap-12 lg:grid-cols-[1fr_380px]">
+      <div className="space-y-12">
+        {[
+          ["Buying", buys],
+          ["Renting", rents],
+        ].map(([label, group]) =>
+          (group as typeof lines).length ? (
+            <section key={label as string}>
+              <p className="eyebrow mb-4">{label as string}</p>
+              <ul className="divide-y divide-line border-y border-line">
+                {(group as typeof lines).map((l) => (
+                  <li key={l.listingId} className="flex gap-5 py-6">
+                    <Link href={`/books/${l.listingId}`} className="w-20 shrink-0 sm:w-24">
+                      <Cover id={l.listingId} title={l.title} author={l.author} photo={l.photo} size="sm" />
+                    </Link>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="flex justify-between gap-4">
+                        <div className="min-w-0">
+                          <Link href={`/books/${l.listingId}`} className="font-medium hover:underline">
+                            {l.title}
+                          </Link>
+                          <p className="text-sm text-mute">{l.author}</p>
+                          {l.condition && <p className="mt-1 text-xs text-ink-soft">Verified {l.condition}/10</p>}
+                        </div>
+                        <div className="text-right text-sm">
+                          {l.kind === "buy" ? (
+                            <p className="font-medium">{inr(l.price)}</p>
+                          ) : (
+                            <>
+                              <p className="font-medium">
+                                {inr(l.rentalFee)} <span className="font-normal text-mute">/ {l.rentalDays} days</span>
+                              </p>
+                              <p className="text-xs text-moss">+ {inr(l.deposit)} refundable deposit</p>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-auto flex items-center gap-4 pt-4 text-sm">
+                        {l.mode === "both" && (
+                          <div className="flex rounded-full bg-cream p-0.5 text-xs">
+                            {(["buy", "rent"] as const).map((k) => (
+                              <button
+                                key={k}
+                                onClick={() => setKind(l.listingId, k)}
+                                className={clsx("h-7 rounded-full px-3 font-medium", l.kind === k ? "bg-white shadow-[var(--shadow-soft)]" : "text-ink-soft")}
+                              >
+                                {k === "buy" ? "Buy" : "Rent"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          onClick={() => {
+                            remove(l.listingId);
+                            toast("Removed from your bag", { description: l.title, action: { label: "Undo", onClick: () => add(l) } });
+                          }}
+                          className="h-11 text-ink-soft hover:text-rust"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null,
+        )}
+        <p className="text-sm text-mute">Each listing is a single physical copy. Prices and availability are confirmed again when you place the order.</p>
+      </div>
+
+      <div className="lg:sticky lg:top-24 lg:self-start">
+        <Summary t={t} freeOver={settings.freeDeliveryOver}>
+          <ButtonLink href="/checkout" className="mt-6 w-full">
+            Continue to checkout
+          </ButtonLink>
+        </Summary>
+      </div>
+    </div>
+  );
+}

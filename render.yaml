@@ -1,0 +1,24 @@
+# Render Blueprint — Dashboard → New → Blueprint → pick this repo.
+# NEXT_PUBLIC_* values are baked in at build time: set them before the first deploy
+# (Render asks for the `sync: false` ones when you create the Blueprint).
+services:
+  - type: web
+    name: bookbee
+    runtime: node
+    region: singapore # closest Render region to Vijayawada
+    plan: free # cold-starts after 15 min idle; use "starter" for a always-on shop
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: NEXT_PUBLIC_ONLINE_PAYMENTS
+        value: "off"

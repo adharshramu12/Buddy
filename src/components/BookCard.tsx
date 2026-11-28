@@ -1,0 +1,60 @@
+import Link from "next/link";
+import clsx from "clsx";
+import type { Listing } from "@/lib/types";
+import { inr } from "@/lib/pricing";
+import { hash } from "@/lib/cover-style";
+import { Cover } from "./Cover";
+
+const STAGES = ["bg-butter/70", "bg-mint", "bg-cream", "bg-blush/70"];
+
+/** Mood board tags: green "Available" with a check, plain "Used" / "Like new". */
+export function Tag({ tone = "plain", children }: { tone?: "green" | "honey" | "plain"; children: React.ReactNode }) {
+  return (
+    <span
+      className={clsx(
+        "inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[0.68rem] font-medium",
+        tone === "green" && "bg-mint text-moss",
+        tone === "honey" && "bg-butter text-ink",
+        tone === "plain" && "border border-line bg-white text-ink-soft",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function BookCard({ l }: { l: Listing }) {
+  const canBuy = l.mode !== "rent";
+  const canRent = l.mode !== "buy";
+  const stage = STAGES[hash(l.id) % STAGES.length];
+  return (
+    <Link
+      href={`/books/${l.id}`}
+      data-reveal
+      className="group block rounded-[1.6rem] border border-line/80 bg-[#fffef9] p-2.5 shadow-[var(--shadow-soft)] transition-[box-shadow,transform] duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1 hover:shadow-[var(--shadow-lift)]"
+    >
+      <div className={clsx("relative rounded-[1.2rem] px-[16%] pb-[13%] pt-[15%]", stage)}>
+        <div className="transition-transform duration-700 ease-[var(--ease-out-expo)] group-hover:-translate-y-1 group-hover:rotate-[-1.5deg]">
+          <Cover id={l.id} title={l.title} author={l.author} photo={l.photos[0]} />
+        </div>
+        {l.verifiedCondition && (
+          <span className="absolute right-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[0.65rem] font-medium backdrop-blur">{l.verifiedCondition}/10</span>
+        )}
+      </div>
+      <div className="px-2 pb-2 pt-3.5">
+        <p className="truncate font-medium leading-snug">{l.title}</p>
+        <p className="truncate text-[0.8rem] text-mute">{l.author}</p>
+        <p className="mt-2 text-[0.92rem]">
+          {canBuy ? <span className="font-semibold">{inr(l.price)}</span> : <span className="font-semibold">{inr(l.rentalFee)}</span>}
+          {canBuy && canRent && <span className="text-mute"> · rent {inr(l.rentalFee)}</span>}
+          {!canBuy && <span className="text-mute"> / {l.rentalDays} days</span>}
+        </p>
+        <div className="mt-2.5 flex flex-wrap gap-1">
+          <Tag tone="green">✓ Available</Tag>
+          {canRent && <Tag tone="honey">Rent</Tag>}
+          <Tag>{(l.verifiedCondition ?? 0) >= 9 ? "Like new" : "Used"}</Tag>
+        </div>
+      </div>
+    </Link>
+  );
+}

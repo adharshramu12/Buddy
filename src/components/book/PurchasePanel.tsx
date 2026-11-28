@@ -1,0 +1,172 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import clsx from "clsx";
+import { toast } from "sonner";
+import type { CartKind, Listing } from "@/lib/types";
+import { useCart } from "@/lib/cart";
+import { dueDate, fmtDate, inr } from "@/lib/pricing";
+import { Button } from "../ui";
+import { CheckIcon } from "../Icons";
+
+const noop = () => () => {};
+
+/** Short haptic tick on devices that support it (Android Chrome); silently ignored elsewhere. */
+const tick = () => {
+  try {
+    navigator.vibrate?.(12);
+  } catch {}
+};
+
+export function PurchasePanel({ l }: { l: Listing }) {
+  const router = useRouter();
+  const canBuy = l.mode !== "rent";
+  const canRent = l.mode !== "buy";
+  const [kind, setKind] = useState<CartKind>(canBuy ? "buy" : "rent");
+  const add = useCart((s) => s.add);
+  const inCart = useCart((s) => s.lines.find((x) => x.listingId === l.id));
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  const available = l.status === "available";
+  const panel = useRef<HTMLDivElement>(null);
+  const [panelVisible, setPanelVisible] = useState(true);
+
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setPanelVisible(e.isIntersecting), { rootMargin: "0px 0px -80px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  const addToBag = (go: boolean) => {
+    add({
+      listingId: l.id,
+      kind,
+      mode: l.mode,
+      title: l.title,
+      author: l.author,
+      price: l.price,
+      rentalFee: l.rentalFee,
+      rentalDays: l.rentalDays,
+      deposit: l.deposit,
+      condition: l.verifiedCondition,
+      photo: l.photos[0] ?? null,
+    });
+    tick();
+    if (go) return router.push("/cart");
+    toast(kind === "buy" ? "Added to your bag" : "Rental added to your bag", {
+      description: kind === "buy" ? `${l.title} · ${inr(l.price)}` : `${l.title} · ${inr(l.rentalFee)} + ${inr(l.deposit)} deposit`,
+      action: { label: "View bag", onClick: () => router.push("/cart") },
+    });
+  };
+
+  const inBagSameKind = hydrated && inCart?.kind === kind;
+  const headline = kind === "buy" ? inr(l.price) : inr(l.rentalFee);
+
+  return (
+    <>
+      <div ref={panel} className="card p-6">
+        {canBuy && canRent && (
+          <div className="mb-6 grid grid-cols-2 rounded-full bg-cream p-1" role="tablist" aria-label="Buy or rent">
+            {(["buy", "rent"] as const).map((k) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={kind === k}
+                onClick={() => setKind(k)}
+                className={clsx("h-11 rounded-full text-sm font-medium transition", kind === k ? "bg-white shadow-[var(--shadow-soft)]" : "text-ink-soft")}
+              >
+                {k === "buy" ? "Buy it" : "Rent it"}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {kind === "buy" ? (
+          <div>
+            <p className="display text-5xl">{inr(l.price)}</p>
+            <p className="mt-2 text-sm text-ink-soft">Yours to keep. Delivered by Book Bee.</p>
+          </div>
+        ) : (
+          <div>
+            <div className="flex items-baseline gap-2">
+              <p className="display text-5xl">{inr(l.rentalFee)}</p>
+              <p className="text-ink-soft">for {l.rentalDays} days</p>
+            </div>
+            <dl className="mt-5 space-y-3 rounded-2xl bg-cream/70 p-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-ink-soft">Rental fee</dt>
+                <dd className="font-medium">{inr(l.rentalFee)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-ink-soft">
+                  Refundable deposit
+                  <span className="block text-xs text-mute">Returned after inspection</span>
+                </dt>
+                <dd className="font-medium">{inr(l.deposit)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-line pt-3">
+                <dt>Paid at checkout</dt>
+                <dd className="font-semibold">{inr((l.rentalFee ?? 0) + (l.deposit ?? 0))}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-xs text-mute">
+              If it arrived today, it would be due {fmtDate(dueDate(new Date(), l.rentalDays ?? 0))}. The clock starts on delivery.
+            </p>
+          </div>
+        )}
+
+        <div className="mt-6 grid gap-2">
+          {!available ? (
+            <Button disabled className="w-full">
+              {l.status === "rented" ? "Out on rent right now" : "Not available"}
+            </Button>
+          ) : inBagSameKind ? (
+            <Button variant="secondary" className="w-full" onClick={() => router.push("/cart")}>
+              <CheckIcon width={16} height={16} /> In your bag. Review it
+            </Button>
+          ) : (
+            <>
+              <Button className="w-full" onClick={() => addToBag(true)}>
+                {kind === "buy" ? "Buy now" : "Rent now"}
+              </Button>
+              <Button variant="secondary" className="w-full" onClick={() => addToBag(false)}>
+                Add to bag{hydrated && inCart ? ` (switch to ${kind})` : ""}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Phones: sticky action bar above the tab bar once the main panel scrolls away */}
+      {available && (
+        <div
+          aria-hidden={panelVisible}
+          className={clsx(
+            "fixed inset-x-3 z-40 flex items-center gap-3 rounded-full border border-dashed border-honey/80 bg-[#fffef9]/95 py-2 pl-5 pr-2 shadow-[var(--shadow-lift)] backdrop-blur transition-all duration-500 ease-[var(--ease-out-expo)] md:hidden",
+            "bottom-[calc(4.75rem+env(safe-area-inset-bottom))]",
+            panelVisible ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100",
+          )}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs text-mute">{l.title}</p>
+            <p className="text-sm font-semibold">
+              {headline}
+              {kind === "rent" && <span className="font-normal text-mute"> + {inr(l.deposit)} deposit</span>}
+            </p>
+          </div>
+          {inBagSameKind ? (
+            <Button variant="secondary" className="h-11 shrink-0 px-4" tabIndex={panelVisible ? -1 : 0} onClick={() => router.push("/cart")}>
+              View bag
+            </Button>
+          ) : (
+            <Button className="h-11 shrink-0 px-5" tabIndex={panelVisible ? -1 : 0} onClick={() => addToBag(false)}>
+              {kind === "buy" ? "Add to bag" : "Rent it"}
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

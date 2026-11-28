@@ -1,0 +1,1169 @@
+-- Book Bee: full setup (schema + sample data). Paste into Supabase -> SQL Editor -> Run. Run once.
+
+-- =============================================================================
+-- Book Bee — core marketplace schema
+-- Buy / Rent / Sell with Book Bee-managed verification, logistics and deposits.
+--
+-- Business rules enforced here (not in the UI):
+--   * New listings always enter `pending_verification`; sellers cannot publish.
+--   * Only verified listings (available / reserved / rented) are publicly readable.
+--   * Rental fee and refundable deposit are separate columns everywhere and are
+--     recorded in separate ledgers (payments vs deposit_transactions).
+--   * Order totals are computed in the database from listing prices, never
+--     trusted from the client.
+-- =============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------- enums
+create type listing_mode as enum ('buy', 'rent', 'both');
+create type listing_status as enum (
+  'draft', 'submitted', 'pending_verification', 'approved', 'rejected',
+  'available', 'reserved', 'sold', 'rented', 'unavailable'
+);
+create type line_kind as enum ('buy', 'rent');
+create type order_status as enum ('pending_payment', 'confirmed', 'packed', 'out_for_delivery', 'delivered', 'cancelled');
+create type payment_status as enum ('initiated', 'pending', 'succeeded', 'failed', 'refunded');
+create type payment_method as enum ('upi', 'card', 'netbanking', 'cod');
+create type rental_status as enum ('awaiting_delivery', 'active', 'return_requested', 'return_in_transit', 'inspecting', 'completed', 'overdue');
+create type deposit_status as enum ('held', 'partially_refunded', 'refunded', 'forfeited');
+create type deposit_txn_kind as enum ('collect', 'deduction', 'refund');
+create type delivery_kind as enum ('seller_pickup', 'customer_delivery', 'rental_collection');
+create type delivery_status as enum ('scheduled', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'failed');
+create type verification_decision as enum ('approved', 'rejected', 'needs_changes');
+create type app_role as enum ('customer', 'verifier', 'admin');
+
+-- ---------------------------------------------------------------- settings
+-- Commercial numbers are proposals, so they live in data, not code.
+create table platform_settings (
+  id int primary key default 1 check (id = 1),
+  seller_commission_rate numeric(5,4) not null default 0.30,   -- proposed 30–35%
+  rental_commission_rate numeric(5,4) not null default 0.30,   -- proposed
+  platform_fee_rate numeric(5,4) not null default 0,            -- buyer-side fee, off by default
+  delivery_fee numeric(10,2) not null default 40,
+  free_delivery_over numeric(10,2) not null default 599,
+  late_fee_per_day numeric(10,2) not null default 10,           -- proposed, not yet charged automatically
+  updated_at timestamptz not null default now()
+);
+insert into platform_settings (id) values (1);
+
+-- ---------------------------------------------------------------- people
+create table profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  display_name text,
+  phone text,
+  city text default 'Vijayawada',
+  avatar_url text,
+  role app_role not null default 'customer',
+  created_at timestamptz not null default now()
+);
+
+create table addresses (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles (id) on delete cascade,
+  label text not null default 'Home',
+  recipient text not null,
+  phone text not null,
+  line1 text not null,
+  line2 text,
+  landmark text,
+  city text not null default 'Vijayawada',
+  pincode text not null check (pincode ~ '^[1-9][0-9]{5}$'),
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index on addresses (user_id);
+
+-- ---------------------------------------------------------------- catalogue
+create table categories (
+  slug text primary key,
+  name text not null,
+  group_name text not null,
+  sort_order int not null default 0
+);
+
+-- A book is the work. A listing is one physical copy offered by one seller.
+create table books (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (length(title) between 1 and 300),
+  author text not null check (length(author) between 1 and 200),
+  isbn text check (isbn is null or isbn ~ '^[0-9Xx-]{10,17}$'),
+  category_slug text not null references categories (slug),
+  description text,
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index on books (lower(title));
+create index on books (lower(author));
+create index on books (isbn);
+
+create table listings (
+  id uuid primary key default gen_random_uuid(),
+  book_id uuid not null references books (id),
+  seller_id uuid not null references profiles (id),
+  mode listing_mode not null,
+  price numeric(10,2) check (price is null or price > 0),
+  rental_fee numeric(10,2) check (rental_fee is null or rental_fee > 0),
+  rental_days int check (rental_days is null or rental_days between 3 and 365),
+  deposit numeric(10,2) check (deposit is null or deposit >= 0),
+  seller_condition int not null check (seller_condition between 1 and 10),
+  verified_condition int check (verified_condition between 1 and 10),
+  condition_notes text,
+  status listing_status not null default 'pending_verification',
+  rejection_reason text,
+  featured boolean not null default false,
+  submitted_at timestamptz,
+  verified_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint buy_needs_price check (mode = 'rent' or price is not null),
+  constraint rent_needs_terms check (mode = 'buy' or (rental_fee is not null and rental_days is not null and deposit is not null))
+);
+create index on listings (status);
+create index on listings (seller_id);
+create index on listings (book_id);
+
+create table listing_photos (
+  id uuid primary key default gen_random_uuid(),
+  listing_id uuid not null references listings (id) on delete cascade,
+  url text not null,
+  position int not null default 0
+);
+create index on listing_photos (listing_id);
+
+create table verification_reviews (
+  id uuid primary key default gen_random_uuid(),
+  listing_id uuid not null references listings (id) on delete cascade,
+  reviewer_id uuid references profiles (id),
+  decision verification_decision not null,
+  assessed_condition int check (assessed_condition between 1 and 10),
+  photos_match boolean,
+  price_fair boolean,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------- cart (server copy for signed-in users)
+create table cart_items (
+  user_id uuid not null references profiles (id) on delete cascade,
+  listing_id uuid not null references listings (id) on delete cascade,
+  kind line_kind not null,
+  added_at timestamptz not null default now(),
+  primary key (user_id, listing_id)
+);
+
+-- ---------------------------------------------------------------- orders & money
+create table orders (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique default ('BB-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))),
+  user_id uuid not null references profiles (id),
+  address_id uuid not null references addresses (id),
+  address_snapshot jsonb not null,
+  status order_status not null default 'pending_payment',
+  purchase_subtotal numeric(10,2) not null default 0,
+  rental_subtotal numeric(10,2) not null default 0,
+  deposit_total numeric(10,2) not null default 0,   -- held, never revenue
+  delivery_fee numeric(10,2) not null default 0,
+  platform_fee numeric(10,2) not null default 0,
+  total numeric(10,2) not null,
+  payment_method payment_method not null,
+  created_at timestamptz not null default now()
+);
+create index on orders (user_id);
+
+create table order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders (id) on delete cascade,
+  listing_id uuid not null references listings (id),
+  kind line_kind not null,
+  title text not null,
+  author text not null,
+  price numeric(10,2),
+  rental_fee numeric(10,2),
+  rental_days int,
+  deposit numeric(10,2),
+  seller_id uuid not null references profiles (id)
+);
+create index on order_items (order_id);
+
+create table payments (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders (id) on delete cascade,
+  method payment_method not null,
+  provider text,                -- e.g. 'razorpay' once integrated
+  provider_ref text,
+  amount numeric(10,2) not null,
+  status payment_status not null default 'initiated',
+  failure_reason text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table rentals (
+  id uuid primary key default gen_random_uuid(),
+  order_item_id uuid not null unique references order_items (id) on delete cascade,
+  user_id uuid not null references profiles (id),
+  listing_id uuid not null references listings (id),
+  rental_fee numeric(10,2) not null,
+  deposit numeric(10,2) not null,
+  rental_days int not null,
+  condition_at_start int,                 -- verified condition when it left Book Bee
+  starts_at timestamptz,                  -- set on delivery
+  due_at timestamptz,
+  returned_at timestamptz,
+  status rental_status not null default 'awaiting_delivery',
+  deposit_status deposit_status not null default 'held',
+  created_at timestamptz not null default now()
+);
+create index on rentals (user_id);
+
+create table rental_returns (
+  id uuid primary key default gen_random_uuid(),
+  rental_id uuid not null unique references rentals (id) on delete cascade,
+  requested_at timestamptz not null default now(),
+  pickup_slot text,
+  received_at timestamptz,
+  inspected_by uuid references profiles (id),
+  condition_on_return int check (condition_on_return between 1 and 10),
+  damage_notes text,
+  deduction numeric(10,2) not null default 0 check (deduction >= 0),
+  refund_amount numeric(10,2),
+  inspected_at timestamptz
+);
+
+-- Separate ledger so deposits never mix with fees.
+create table deposit_transactions (
+  id uuid primary key default gen_random_uuid(),
+  rental_id uuid not null references rentals (id) on delete cascade,
+  kind deposit_txn_kind not null,
+  amount numeric(10,2) not null check (amount >= 0),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table deliveries (
+  id uuid primary key default gen_random_uuid(),
+  kind delivery_kind not null,
+  order_id uuid references orders (id) on delete cascade,
+  listing_id uuid references listings (id) on delete cascade,
+  rental_id uuid references rentals (id) on delete cascade,
+  status delivery_status not null default 'scheduled',
+  tracking_note text,
+  eta date,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table delivery_events (
+  id uuid primary key default gen_random_uuid(),
+  delivery_id uuid not null references deliveries (id) on delete cascade,
+  status delivery_status not null,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table reviews (
+  id uuid primary key default gen_random_uuid(),
+  order_item_id uuid unique references order_items (id) on delete set null,
+  seller_id uuid not null references profiles (id),
+  reviewer_id uuid not null references profiles (id),
+  rating int not null check (rating between 1 and 10),
+  body text check (length(body) <= 1500),
+  created_at timestamptz not null default now(),
+  check (seller_id <> reviewer_id)
+);
+create index on reviews (seller_id);
+
+create table notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles (id) on delete cascade,
+  kind text not null,
+  title text not null,
+  body text,
+  href text,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index on notifications (user_id, created_at desc);
+
+create table audit_log (
+  id bigint generated always as identity primary key,
+  actor uuid,
+  action text not null,
+  entity text not null,
+  entity_id uuid,
+  detail jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------- helpers
+create or replace function is_staff() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role in ('verifier', 'admin'));
+$$;
+
+create or replace function notify(p_user uuid, p_kind text, p_title text, p_body text, p_href text)
+returns void language sql security definer set search_path = public as $$
+  insert into notifications (user_id, kind, title, body, href) values (p_user, p_kind, p_title, p_body, p_href);
+$$;
+revoke execute on function notify(uuid, text, text, text, text) from public, anon, authenticated;
+
+-- New auth user → profile row
+create or replace function handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into profiles (id, display_name, phone)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', split_part(coalesce(new.email, ''), '@', 1)), new.phone);
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- Sellers may edit their copy, but never its status or verified fields.
+create or replace function guard_listing_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  if is_staff() or current_setting('bookbee.system', true) = 'on' then
+    return new;
+  end if;
+  if new.status is distinct from old.status
+     or new.verified_condition is distinct from old.verified_condition
+     or new.featured is distinct from old.featured
+     or new.seller_id is distinct from old.seller_id then
+    raise exception 'Listing status and verification are managed by Book Bee';
+  end if;
+  if old.status not in ('draft', 'rejected') then
+    raise exception 'Only draft or rejected listings can be edited';
+  end if;
+  return new;
+end $$;
+create trigger listings_guard before update on listings for each row execute function guard_listing_update();
+
+-- Inserts from clients always land in pending_verification.
+create or replace function force_pending() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_staff() and current_setting('bookbee.system', true) is distinct from 'on' then
+    new.status := case when new.status = 'draft' then 'draft' else 'pending_verification' end;
+    new.verified_condition := null;
+    new.featured := false;
+    new.seller_id := auth.uid();
+  end if;
+  if new.status = 'pending_verification' then new.submitted_at := now(); end if;
+  return new;
+end $$;
+create trigger listings_force_pending before insert on listings for each row execute function force_pending();
+
+-- ---------------------------------------------------------------- read models
+create or replace view seller_stats with (security_invoker = true) as
+select p.id, p.display_name, p.city, p.created_at,
+       round(avg(r.rating)::numeric, 1) as rating,
+       count(r.id) as review_count
+from profiles p
+left join reviews r on r.seller_id = p.id
+group by p.id;
+
+create or replace view listing_cards with (security_invoker = true) as
+select l.id, l.book_id, b.title, b.author, b.isbn, b.description,
+       c.slug as category_slug, c.name as category_name, c.group_name as category_group,
+       l.mode, l.price, l.rental_fee, l.rental_days, l.deposit,
+       case when l.mode = 'rent' then l.rental_fee else l.price end as lead_price,
+       l.seller_condition, l.verified_condition, l.condition_notes,
+       l.status, l.rejection_reason, l.featured, l.created_at,
+       coalesce((select array_agg(ph.url order by ph.position) from listing_photos ph where ph.listing_id = l.id), '{}') as photos,
+       l.seller_id, s.display_name as seller_name, s.city as seller_city, s.created_at as seller_joined,
+       s.rating as seller_rating, s.review_count as seller_review_count
+from listings l
+join books b on b.id = l.book_id
+join categories c on c.slug = b.category_slug
+left join seller_stats s on s.id = l.seller_id;
+
+-- ---------------------------------------------------------------- RLS
+alter table platform_settings enable row level security;
+alter table profiles enable row level security;
+alter table addresses enable row level security;
+alter table categories enable row level security;
+alter table books enable row level security;
+alter table listings enable row level security;
+alter table listing_photos enable row level security;
+alter table verification_reviews enable row level security;
+alter table cart_items enable row level security;
+alter table orders enable row level security;
+alter table order_items enable row level security;
+alter table payments enable row level security;
+alter table rentals enable row level security;
+alter table rental_returns enable row level security;
+alter table deposit_transactions enable row level security;
+alter table deliveries enable row level security;
+alter table delivery_events enable row level security;
+alter table reviews enable row level security;
+alter table notifications enable row level security;
+alter table audit_log enable row level security;
+
+create policy "settings readable" on platform_settings for select using (true);
+create policy "settings staff" on platform_settings for update using (is_staff());
+
+create policy "profiles public read" on profiles for select using (true);
+create policy "profiles self update" on profiles for update using (id = auth.uid()) with check (id = auth.uid() and role = (select role from profiles where id = auth.uid()));
+
+create policy "addresses own" on addresses for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create policy "categories read" on categories for select using (true);
+create policy "categories staff" on categories for all using (is_staff()) with check (is_staff());
+
+create policy "books read" on books for select using (true);
+create policy "books create" on books for insert to authenticated with check (created_by = auth.uid());
+
+create policy "listings public verified" on listings for select
+  using (status in ('available', 'reserved', 'rented') or seller_id = auth.uid() or is_staff());
+create policy "listings seller insert" on listings for insert to authenticated with check (seller_id = auth.uid());
+create policy "listings seller update" on listings for update to authenticated using (seller_id = auth.uid() or is_staff());
+create policy "listings seller delete draft" on listings for delete to authenticated using (seller_id = auth.uid() and status in ('draft', 'rejected'));
+
+create policy "photos read" on listing_photos for select
+  using (exists (select 1 from listings l where l.id = listing_id));
+create policy "photos seller write" on listing_photos for all to authenticated
+  using (exists (select 1 from listings l where l.id = listing_id and l.seller_id = auth.uid() and l.status in ('draft', 'rejected', 'pending_verification')))
+  with check (exists (select 1 from listings l where l.id = listing_id and l.seller_id = auth.uid() and l.status in ('draft', 'rejected', 'pending_verification')));
+
+create policy "verification seller read" on verification_reviews for select
+  using (is_staff() or exists (select 1 from listings l where l.id = listing_id and l.seller_id = auth.uid()));
+create policy "verification staff write" on verification_reviews for insert with check (is_staff());
+
+create policy "cart own" on cart_items for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create policy "orders own" on orders for select using (user_id = auth.uid() or is_staff());
+create policy "order items own" on order_items for select
+  using (is_staff() or seller_id = auth.uid() or exists (select 1 from orders o where o.id = order_id and o.user_id = auth.uid()));
+create policy "payments own" on payments for select
+  using (is_staff() or exists (select 1 from orders o where o.id = order_id and o.user_id = auth.uid()));
+create policy "rentals own" on rentals for select using (user_id = auth.uid() or is_staff());
+create policy "returns own" on rental_returns for select
+  using (is_staff() or exists (select 1 from rentals r where r.id = rental_id and r.user_id = auth.uid()));
+create policy "deposits own" on deposit_transactions for select
+  using (is_staff() or exists (select 1 from rentals r where r.id = rental_id and r.user_id = auth.uid()));
+create policy "deliveries own" on deliveries for select
+  using (is_staff()
+         or exists (select 1 from orders o where o.id = order_id and o.user_id = auth.uid())
+         or exists (select 1 from rentals r where r.id = rental_id and r.user_id = auth.uid())
+         or exists (select 1 from listings l where l.id = listing_id and l.seller_id = auth.uid()));
+create policy "delivery events own" on delivery_events for select
+  using (exists (select 1 from deliveries d where d.id = delivery_id));
+
+create policy "reviews read" on reviews for select using (true);
+create policy "reviews write own purchase" on reviews for insert to authenticated
+  with check (
+    reviewer_id = auth.uid()
+    and exists (
+      select 1 from order_items oi join orders o on o.id = oi.order_id
+      where oi.id = order_item_id and o.user_id = auth.uid() and oi.seller_id = reviews.seller_id and o.status = 'delivered'
+    )
+  );
+
+create policy "notifications own" on notifications for select using (user_id = auth.uid());
+create policy "notifications mark read" on notifications for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create policy "audit staff" on audit_log for select using (is_staff());
+
+-- ---------------------------------------------------------------- RPC: submit a listing
+create or replace function submit_listing(
+  p_title text, p_author text, p_isbn text, p_category text, p_description text,
+  p_mode listing_mode, p_price numeric, p_rental_fee numeric, p_rental_days int, p_deposit numeric,
+  p_condition int, p_condition_notes text, p_photos text[]
+) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book uuid;
+  v_listing uuid;
+  i int;
+begin
+  if v_uid is null then raise exception 'Sign in to sell on Book Bee'; end if;
+  if p_mode <> 'rent' and coalesce(p_price, 0) <= 0 then raise exception 'Enter a selling price'; end if;
+  if p_mode <> 'buy' and (coalesce(p_rental_fee, 0) <= 0 or coalesce(p_rental_days, 0) < 3 or p_deposit is null) then
+    raise exception 'Rental needs a fee, a duration of at least 3 days and a refundable deposit';
+  end if;
+  if coalesce(array_length(p_photos, 1), 0) = 0 then raise exception 'Add at least one photo of the book'; end if;
+
+  if nullif(trim(p_isbn), '') is not null then
+    select id into v_book from books where replace(isbn, '-', '') = replace(trim(p_isbn), '-', '') limit 1;
+  end if;
+  if v_book is null then
+    insert into books (title, author, isbn, category_slug, description, created_by)
+    values (trim(p_title), trim(p_author), nullif(trim(p_isbn), ''), p_category, p_description, v_uid)
+    returning id into v_book;
+  end if;
+
+  insert into listings (book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, condition_notes, status)
+  values (v_book, v_uid, p_mode,
+          case when p_mode = 'rent' then null else p_price end,
+          case when p_mode = 'buy' then null else p_rental_fee end,
+          case when p_mode = 'buy' then null else p_rental_days end,
+          case when p_mode = 'buy' then null else p_deposit end,
+          p_condition, p_condition_notes, 'pending_verification')
+  returning id into v_listing;
+
+  for i in 1 .. array_length(p_photos, 1) loop
+    insert into listing_photos (listing_id, url, position) values (v_listing, p_photos[i], i - 1);
+  end loop;
+
+  insert into deliveries (kind, listing_id, status, tracking_note)
+  values ('seller_pickup', v_listing, 'scheduled', 'Book Bee will collect the book for physical verification');
+
+  perform notify(v_uid, 'listing', 'Listing submitted', trim(p_title) || ' is waiting for Book Bee verification.', '/sell/listings');
+  insert into audit_log (actor, action, entity, entity_id) values (v_uid, 'submit', 'listing', v_listing);
+  return v_listing;
+end $$;
+grant execute on function submit_listing to authenticated;
+
+-- Rejected → edited → back in the queue
+create or replace function resubmit_listing(p_listing uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('bookbee.system', 'on', true);
+  update listings set status = 'pending_verification', rejection_reason = null, submitted_at = now()
+  where id = p_listing and seller_id = auth.uid() and status in ('rejected', 'draft');
+  if not found then raise exception 'This listing cannot be resubmitted'; end if;
+  insert into audit_log (actor, action, entity, entity_id) values (auth.uid(), 'resubmit', 'listing', p_listing);
+end $$;
+grant execute on function resubmit_listing to authenticated;
+
+-- ---------------------------------------------------------------- RPC: verification decision (staff)
+create or replace function verify_listing(
+  p_listing uuid, p_decision verification_decision, p_condition int, p_photos_match boolean, p_price_fair boolean, p_notes text
+) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_seller uuid; v_title text;
+begin
+  if not is_staff() then raise exception 'Staff only'; end if;
+  select l.seller_id, b.title into v_seller, v_title from listings l join books b on b.id = l.book_id where l.id = p_listing;
+  insert into verification_reviews (listing_id, reviewer_id, decision, assessed_condition, photos_match, price_fair, notes)
+  values (p_listing, auth.uid(), p_decision, p_condition, p_photos_match, p_price_fair, p_notes);
+  if p_decision = 'approved' then
+    update listings set status = 'available', verified_condition = p_condition, verified_at = now(), rejection_reason = null where id = p_listing;
+    perform notify(v_seller, 'listing', 'Listing approved', v_title || ' is now live on Book Bee.', '/books/' || p_listing);
+  else
+    update listings set status = 'rejected', rejection_reason = coalesce(p_notes, 'Did not pass verification') where id = p_listing;
+    perform notify(v_seller, 'listing', 'Listing needs changes', coalesce(p_notes, ''), '/sell/listings');
+  end if;
+  insert into audit_log (actor, action, entity, entity_id, detail)
+  values (auth.uid(), 'verify', 'listing', p_listing, jsonb_build_object('decision', p_decision, 'condition', p_condition));
+end $$;
+grant execute on function verify_listing to authenticated;
+
+-- ---------------------------------------------------------------- RPC: quote + place order
+-- p_lines: [{ "listing_id": uuid, "kind": "buy" | "rent" }, ...]
+create or replace function quote_order(p_lines jsonb)
+returns table (purchase numeric, rentals numeric, deposits numeric, delivery numeric, platform_fee numeric, total numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare s platform_settings; v_goods numeric;
+begin
+  select * into s from platform_settings where id = 1;
+  select coalesce(sum(case when x.kind = 'buy' then l.price end), 0),
+         coalesce(sum(case when x.kind = 'rent' then l.rental_fee end), 0),
+         coalesce(sum(case when x.kind = 'rent' then l.deposit end), 0)
+    into purchase, rentals, deposits
+  from jsonb_to_recordset(p_lines) as x(listing_id uuid, kind line_kind)
+  join listings l on l.id = x.listing_id;
+  v_goods := purchase + rentals;
+  delivery := case when jsonb_array_length(p_lines) = 0 or v_goods >= s.free_delivery_over then 0 else s.delivery_fee end;
+  platform_fee := round(purchase * s.platform_fee_rate);
+  total := v_goods + delivery + platform_fee + deposits;
+  return next;
+end $$;
+grant execute on function quote_order to anon, authenticated;
+
+create or replace function place_order(p_lines jsonb, p_address uuid, p_method payment_method)
+returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_addr addresses;
+  v_order uuid;
+  v_item uuid;
+  v_rental uuid;
+  v_delivery uuid;
+  q record;
+  x record;
+  l record;
+begin
+  if v_uid is null then raise exception 'Sign in to check out'; end if;
+  if jsonb_array_length(coalesce(p_lines, '[]'::jsonb)) = 0 then raise exception 'Your bag is empty'; end if;
+
+  select * into v_addr from addresses where id = p_address and user_id = v_uid;
+  if not found then raise exception 'Choose a delivery address'; end if;
+
+  perform set_config('bookbee.system', 'on', true);
+
+  -- Lock every copy and validate the requested mode.
+  for x in select * from jsonb_to_recordset(p_lines) as t(listing_id uuid, kind line_kind) loop
+    select * into l from listings where id = x.listing_id for update;
+    if not found or l.status <> 'available' then raise exception 'A book in your bag is no longer available'; end if;
+    if l.seller_id = v_uid then raise exception 'You cannot order your own listing'; end if;
+    if x.kind = 'buy' and l.mode = 'rent' then raise exception 'One of the books is rent-only'; end if;
+    if x.kind = 'rent' and l.mode = 'buy' then raise exception 'One of the books is buy-only'; end if;
+  end loop;
+
+  select * into q from quote_order(p_lines);
+
+  insert into orders (user_id, address_id, address_snapshot, purchase_subtotal, rental_subtotal, deposit_total, delivery_fee, platform_fee, total, payment_method, status)
+  values (v_uid, v_addr.id, to_jsonb(v_addr), q.purchase, q.rentals, q.deposits, q.delivery, q.platform_fee, q.total, p_method,
+          case when p_method = 'cod' then 'confirmed'::order_status else 'pending_payment'::order_status end)
+  returning id into v_order;
+
+  for x in select * from jsonb_to_recordset(p_lines) as t(listing_id uuid, kind line_kind) loop
+    select l2.*, b.title, b.author into l from listings l2 join books b on b.id = l2.book_id where l2.id = x.listing_id;
+
+    insert into order_items (order_id, listing_id, kind, title, author, price, rental_fee, rental_days, deposit, seller_id)
+    values (v_order, l.id, x.kind, l.title, l.author,
+            case when x.kind = 'buy' then l.price end,
+            case when x.kind = 'rent' then l.rental_fee end,
+            case when x.kind = 'rent' then l.rental_days end,
+            case when x.kind = 'rent' then l.deposit end,
+            l.seller_id)
+    returning id into v_item;
+
+    update listings set status = 'reserved' where id = l.id;
+
+    if x.kind = 'rent' then
+      insert into rentals (order_item_id, user_id, listing_id, rental_fee, deposit, rental_days, condition_at_start)
+      values (v_item, v_uid, l.id, l.rental_fee, l.deposit, l.rental_days, l.verified_condition)
+      returning id into v_rental;
+      insert into deposit_transactions (rental_id, kind, amount, note) values (v_rental, 'collect', l.deposit, 'Refundable deposit collected at checkout');
+    end if;
+  end loop;
+
+  insert into payments (order_id, method, amount, status)
+  values (v_order, p_method, q.total, case when p_method = 'cod' then 'pending'::payment_status else 'initiated'::payment_status end);
+
+  insert into deliveries (kind, order_id, status, eta, tracking_note)
+  values ('customer_delivery', v_order, 'scheduled', current_date + 2, 'Book Bee is preparing your parcel')
+  returning id into v_delivery;
+  insert into delivery_events (delivery_id, status, note) values (v_delivery, 'scheduled', 'Order received by Book Bee');
+
+  delete from cart_items where user_id = v_uid;
+
+  perform notify(v_uid, 'order', 'Order placed', 'We''ve got it. Your books are being prepared.', '/orders/' || v_order);
+  insert into audit_log (actor, action, entity, entity_id, detail) values (v_uid, 'place', 'order', v_order, jsonb_build_object('total', q.total));
+  return v_order;
+end $$;
+grant execute on function place_order to authenticated;
+
+-- Payment provider webhook lands here (call with the service role only).
+create or replace function confirm_payment(p_order uuid, p_provider text, p_ref text, p_ok boolean, p_reason text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('bookbee.system', 'on', true);
+  update payments set status = case when p_ok then 'succeeded'::payment_status else 'failed'::payment_status end,
+         provider = p_provider, provider_ref = p_ref, failure_reason = p_reason, updated_at = now()
+  where order_id = p_order;
+  if p_ok then
+    update orders set status = 'confirmed' where id = p_order and status = 'pending_payment';
+  else
+    update orders set status = 'cancelled' where id = p_order and status = 'pending_payment';
+    update listings set status = 'available'
+    where id in (select listing_id from order_items where order_id = p_order) and status = 'reserved';
+  end if;
+end $$;
+revoke execute on function confirm_payment from public, anon, authenticated;
+
+-- ---------------------------------------------------------------- RPC: rental return
+create or replace function request_return(p_rental uuid, p_slot text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  update rentals set status = 'return_requested'
+  where id = p_rental and user_id = auth.uid() and status in ('active', 'overdue');
+  if not found then raise exception 'This rental cannot be returned right now'; end if;
+  insert into rental_returns (rental_id, pickup_slot) values (p_rental, p_slot)
+  on conflict (rental_id) do update set pickup_slot = excluded.pickup_slot, requested_at = now();
+  insert into deliveries (kind, rental_id, status, tracking_note)
+  values ('rental_collection', p_rental, 'scheduled', 'Pickup: ' || coalesce(p_slot, 'Book Bee will call to confirm'))
+  returning id into v_id;
+  insert into delivery_events (delivery_id, status, note) values (v_id, 'scheduled', 'Return pickup scheduled');
+  perform notify(auth.uid(), 'rental', 'Return scheduled', 'We''ll collect the book and inspect it before refunding your deposit.', '/library');
+end $$;
+grant execute on function request_return to authenticated;
+
+-- Staff: inspection → deduction → refund. Deposit math lives here.
+create or replace function complete_inspection(p_rental uuid, p_condition int, p_deduction numeric, p_notes text) returns void
+language plpgsql security definer set search_path = public as $$
+declare r rentals; v_refund numeric;
+begin
+  if not is_staff() then raise exception 'Staff only'; end if;
+  perform set_config('bookbee.system', 'on', true);
+  select * into r from rentals where id = p_rental for update;
+  if p_deduction < 0 or p_deduction > r.deposit then raise exception 'Deduction must be between 0 and the deposit'; end if;
+  v_refund := r.deposit - p_deduction;
+
+  update rental_returns set received_at = coalesce(received_at, now()), inspected_by = auth.uid(), inspected_at = now(),
+         condition_on_return = p_condition, damage_notes = p_notes, deduction = p_deduction, refund_amount = v_refund
+  where rental_id = p_rental;
+
+  if p_deduction > 0 then
+    insert into deposit_transactions (rental_id, kind, amount, note) values (p_rental, 'deduction', p_deduction, p_notes);
+  end if;
+  if v_refund > 0 then
+    insert into deposit_transactions (rental_id, kind, amount, note) values (p_rental, 'refund', v_refund, 'Deposit refund');
+  end if;
+
+  update rentals set status = 'completed', returned_at = coalesce(returned_at, now()),
+         deposit_status = case when v_refund = r.deposit then 'refunded'::deposit_status
+                               when v_refund = 0 then 'forfeited'::deposit_status
+                               else 'partially_refunded'::deposit_status end
+  where id = p_rental;
+  update listings set status = 'available', verified_condition = p_condition where id = r.listing_id;
+
+  perform notify(r.user_id, 'deposit', 'Deposit update',
+    case when p_deduction = 0 then 'No damage found. Your full deposit is on its way back.'
+         else 'Inspection done. ₹' || v_refund || ' refunded after a ₹' || p_deduction || ' deduction.' end, '/library');
+end $$;
+grant execute on function complete_inspection to authenticated;
+
+-- ---------------------------------------------------------------- storage
+insert into storage.buckets (id, name, public) values ('listing-photos', 'listing-photos', true)
+on conflict (id) do nothing;
+
+create policy "listing photos read" on storage.objects for select using (bucket_id = 'listing-photos');
+create policy "listing photos upload own folder" on storage.objects for insert to authenticated
+  with check (bucket_id = 'listing-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "listing photos delete own" on storage.objects for delete to authenticated
+  using (bucket_id = 'listing-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+
+-- ================= sample data =================
+-- Generated by scripts/build-seed.mjs — do not edit by hand.
+select set_config('bookbee.system', 'on', false);
+
+insert into categories (slug, name, group_name, sort_order) values ('general-fiction', 'General Fiction', 'Fiction', 0) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('literary-fiction', 'Literary Fiction', 'Fiction', 1) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('fantasy', 'Fantasy', 'Fiction', 2) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('science-fiction', 'Science Fiction', 'Fiction', 3) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('mystery', 'Mystery', 'Fiction', 4) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('thriller', 'Thriller', 'Fiction', 5) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('historical-fiction', 'Historical Fiction', 'Fiction', 6) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('biography', 'Biography', 'Non-Fiction', 7) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('self-help', 'Self-Help', 'Non-Fiction', 8) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('history', 'History', 'Non-Fiction', 9) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('psychology', 'Psychology', 'Non-Fiction', 10) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('business', 'Business', 'Non-Fiction', 11) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('finance', 'Finance', 'Non-Fiction', 12) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('romance', 'Romance', 'Romance', 13) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('contemporary-romance', 'Contemporary Romance', 'Romance', 14) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('horror', 'Horror', 'Horror', 15) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('psychological-horror', 'Psychological Horror', 'Horror', 16) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('engineering', 'Engineering', 'Education', 17) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('technology', 'Technology', 'Education', 18) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('competitive-exams', 'Competitive Exams', 'Education', 19) on conflict (slug) do nothing;
+insert into categories (slug, name, group_name, sort_order) values ('textbooks', 'Textbooks', 'Education', 20) on conflict (slug) do nothing;
+
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values ('00000000-0000-0000-0000-000000000000', '5e11e000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'seller-0001@seed.bookbee.local', '', now(), jsonb_build_object('full_name', 'Ananya R.'), '2026-03-02', now()) on conflict (id) do nothing;
+update profiles set city = 'Benz Circle, Vijayawada', created_at = '2026-03-02' where id = '5e11e000-0000-4000-8000-000000000001';
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values ('00000000-0000-0000-0000-000000000000', '5e11e000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'seller-0002@seed.bookbee.local', '', now(), jsonb_build_object('full_name', 'Karthik V.'), '2026-04-11', now()) on conflict (id) do nothing;
+update profiles set city = 'Gunadala, Vijayawada', created_at = '2026-04-11' where id = '5e11e000-0000-4000-8000-000000000002';
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values ('00000000-0000-0000-0000-000000000000', '5e11e000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'seller-0003@seed.bookbee.local', '', now(), jsonb_build_object('full_name', 'Meghana S.'), '2026-05-19', now()) on conflict (id) do nothing;
+update profiles set city = 'Moghalrajpuram, Vijayawada', created_at = '2026-05-19' where id = '5e11e000-0000-4000-8000-000000000003';
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values ('00000000-0000-0000-0000-000000000000', '5e11e000-0000-4000-8000-000000000004', 'authenticated', 'authenticated', 'seller-0004@seed.bookbee.local', '', now(), jsonb_build_object('full_name', 'Rahul T.'), '2026-07-07', now()) on conflict (id) do nothing;
+update profiles set city = 'Poranki, Vijayawada', created_at = '2026-07-07' where id = '5e11e000-0000-4000-8000-000000000004';
+
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000001', 'The Midnight Library', 'Matt Haig', '9781786892737', 'general-fiction', 'Between life and death there is a library. Paperback, read once, spine uncreased. A gentle, quick read about the lives we didn''t live.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000001', 'b00c0000-0000-4000-8000-000000000001', '5e11e000-0000-4000-8000-000000000001', 'both', 249, 69, 14, 150, 9, 9, 'Light shelf wear on corners. No markings.', 'available', true, '2026-11-20', '2026-11-20') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000002', 'Atomic Habits', 'James Clear', '9781847941831', 'self-help', 'The well-thumbed copy everyone borrows. Some pencil underlines in chapter 3, otherwise clean.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000002', 'b00c0000-0000-4000-8000-000000000002', '5e11e000-0000-4000-8000-000000000002', 'both', 299, 59, 14, 180, 8, 7, 'Pencil underlines, chapter 3. Cover slightly bowed.', 'available', true, '2026-11-18', '2026-11-18') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000003', 'Project Hail Mary', 'Andy Weir', '9781529100624', 'science-fiction', 'Hardback. A lone astronaut, a dying sun and the best friendship in recent sci-fi.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000003', 'b00c0000-0000-4000-8000-000000000003', '5e11e000-0000-4000-8000-000000000003', 'buy', 449, null, null, null, 10, 9, 'Dust jacket intact, tiny nick at top edge.', 'available', true, '2026-11-22', '2026-11-22') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000004', 'The Silent Patient', 'Alex Michaelides', '9781409181637', 'thriller', 'A woman shoots her husband and never speaks again. Read it in one night, so did the last three people who rented it.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000004', 'b00c0000-0000-4000-8000-000000000004', '5e11e000-0000-4000-8000-000000000001', 'rent', null, 49, 10, 150, 8, 8, 'Reading crease on spine.', 'available', true, '2026-11-15', '2026-11-15') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000005', 'Sapiens', 'Yuval Noah Harari', '9780099590088', 'history', 'A brief history of humankind. Paperback, clean pages.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000005', 'b00c0000-0000-4000-8000-000000000005', '5e11e000-0000-4000-8000-000000000004', 'both', 329, 79, 21, 200, 8, 8, 'Minor yellowing on page edges.', 'available', false, '2026-11-10', '2026-11-10') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000006', 'It Ends with Us', 'Colleen Hoover', '9781471156267', 'contemporary-romance', 'Bring tissues. Paperback in very good shape.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000006', 'b00c0000-0000-4000-8000-000000000006', '5e11e000-0000-4000-8000-000000000003', 'both', 219, 49, 14, 120, 9, 9, 'Like new.', 'available', true, '2026-11-21', '2026-11-21') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000007', 'The Psychology of Money', 'Morgan Housel', '9789390166268', 'finance', 'Nineteen short stories about how people think about money. Indian edition.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000007', 'b00c0000-0000-4000-8000-000000000007', '5e11e000-0000-4000-8000-000000000002', 'buy', 199, null, null, null, 7, 7, 'Highlighted in places. Name written on first page.', 'available', false, '2026-11-08', '2026-11-08') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000008', 'Engineering Mathematics', 'B. S. Grewal', '9788174091956', 'engineering', 'Higher Engineering Mathematics, 44th edition. The semester survival kit. Renting is the smart move here.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000008', 'b00c0000-0000-4000-8000-000000000008', '5e11e000-0000-4000-8000-000000000004', 'both', 549, 149, 120, 400, 7, 6, 'Solved examples marked in pen across units 2–4. Binding firm.', 'available', true, '2026-11-19', '2026-11-19') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000009', 'The Hobbit', 'J. R. R. Tolkien', '9780261102217', 'fantasy', 'There and back again. Classic paperback edition.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000009', 'b00c0000-0000-4000-8000-000000000009', '5e11e000-0000-4000-8000-000000000001', 'both', 259, 59, 14, 150, 8, 8, 'Small coffee ring on back cover.', 'available', false, '2026-11-05', '2026-11-05') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000010', 'Thinking, Fast and Slow', 'Daniel Kahneman', '9780141033570', 'psychology', 'Two systems, endless biases. Dense, brilliant, worth renting first.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000010', 'b00c0000-0000-4000-8000-000000000010', '5e11e000-0000-4000-8000-000000000003', 'both', 349, 79, 21, 220, 9, 8, 'Spine has two light reading creases.', 'available', false, '2026-11-12', '2026-11-12') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000011', 'Gone Girl', 'Gillian Flynn', '9780753827666', 'mystery', 'Amazing Amy is missing. Nobody is who you think.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000011', 'b00c0000-0000-4000-8000-000000000011', '5e11e000-0000-4000-8000-000000000002', 'rent', null, 49, 10, 140, 7, 7, 'Edges worn, pages clean.', 'available', false, '2026-11-03', '2026-11-03') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000012', 'Wings of Fire', 'A. P. J. Abdul Kalam', '9788173711466', 'biography', 'An autobiography that half of India has read at least once. Time for the other half.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000012', 'b00c0000-0000-4000-8000-000000000012', '5e11e000-0000-4000-8000-000000000004', 'buy', 149, null, null, null, 8, 8, 'Clean copy.', 'available', true, '2026-11-17', '2026-11-17') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000013', 'The Haunting of Hill House', 'Shirley Jackson', '9780141191447', 'psychological-horror', 'Penguin Modern Classics. Whatever walked there, walked alone.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000013', 'b00c0000-0000-4000-8000-000000000013', '5e11e000-0000-4000-8000-000000000001', 'both', 279, 59, 14, 160, 9, 9, 'Near new.', 'available', false, '2026-11-14', '2026-11-14') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000014', 'Indian Polity', 'M. Laxmikanth', '9789355323946', 'competitive-exams', '7th edition. Every UPSC aspirant''s companion. Rent it for the season, return it after prelims.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000014', 'b00c0000-0000-4000-8000-000000000014', '5e11e000-0000-4000-8000-000000000002', 'both', 499, 129, 90, 350, 8, 8, 'Tabs on chapter starts, removable.', 'available', true, '2026-11-23', '2026-11-23') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000015', 'Pride and Prejudice', 'Jane Austen', '9780141439518', 'romance', 'Penguin Classics. It is a truth universally acknowledged that this should be on your shelf.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000015', 'b00c0000-0000-4000-8000-000000000015', '5e11e000-0000-4000-8000-000000000003', 'buy', 169, null, null, null, 6, 6, 'Well loved. Cover creased, spine faded.', 'available', false, '2026-10-29', '2026-10-29') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000016', 'Clean Code', 'Robert C. Martin', '9780132350884', 'technology', 'A handbook of agile software craftsmanship. For the second-year CSE crowd.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000016', 'b00c0000-0000-4000-8000-000000000016', '5e11e000-0000-4000-8000-000000000004', 'both', 449, 99, 30, 300, 9, 8, 'Small dent on back cover.', 'available', false, '2026-11-16', '2026-11-16') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000017', 'The Kite Runner', 'Khaled Hosseini', '9781408824856', 'literary-fiction', 'For you, a thousand times over.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000017', 'b00c0000-0000-4000-8000-000000000017', '5e11e000-0000-4000-8000-000000000001', 'both', 229, 49, 14, 130, 8, 8, 'Clean, faint shelf wear.', 'available', false, '2026-11-01', '2026-11-01') on conflict (id) do nothing;
+insert into books (id, title, author, isbn, category_slug, description) values ('b00c0000-0000-4000-8000-000000000018', 'The Book Thief', 'Markus Zusak', '9780552773898', 'historical-fiction', 'Narrated by Death. Somehow, a warm book.') on conflict (id) do nothing;
+insert into listings (id, book_id, seller_id, mode, price, rental_fee, rental_days, deposit, seller_condition, verified_condition, condition_notes, status, featured, created_at, verified_at) values ('b00c0000-0000-4000-8000-000000000018', 'b00c0000-0000-4000-8000-000000000018', '5e11e000-0000-4000-8000-000000000002', 'rent', null, 59, 21, 150, 9, 9, 'Like new.', 'available', false, '2026-11-24', '2026-11-24') on conflict (id) do nothing;
+
+insert into reviews (seller_id, reviewer_id, rating, body) values ('5e11e000-0000-4000-8000-000000000001', '5e11e000-0000-4000-8000-000000000002', 10, 'Exactly as described. Wrapped in brown paper with a little bee sticker.');
+insert into reviews (seller_id, reviewer_id, rating, body) values ('5e11e000-0000-4000-8000-000000000001', '5e11e000-0000-4000-8000-000000000003', 9, 'Condition matched the verified score.');
+insert into reviews (seller_id, reviewer_id, rating, body) values ('5e11e000-0000-4000-8000-000000000002', '5e11e000-0000-4000-8000-000000000001', 9, 'Smooth rental, deposit came back in two days.');
+insert into reviews (seller_id, reviewer_id, rating, body) values ('5e11e000-0000-4000-8000-000000000003', '5e11e000-0000-4000-8000-000000000004', 9, 'Lovely copy.');
+insert into reviews (seller_id, reviewer_id, rating, body) values ('5e11e000-0000-4000-8000-000000000004', '5e11e000-0000-4000-8000-000000000001', 8, 'Some pen marks, but they were listed. Fair.');
+
+
+-- ================= API grants =================
+-- Newer Supabase projects don't auto-grant API roles on new public tables.
+-- Grants open the door; row-level security (already enabled on every table) decides which rows.
+
+grant usage on schema public to anon, authenticated, service_role;
+
+-- Reads: RLS filters rows (unverified listings, other people's orders, etc. stay hidden).
+grant select on all tables in schema public to anon, authenticated;
+
+-- Writes, only where a policy lets a signed-in user act directly.
+grant insert, update, delete on public.addresses to authenticated;
+grant insert on public.books to authenticated;
+grant insert, update, delete on public.listings to authenticated;
+grant insert, update, delete on public.listing_photos to authenticated;
+grant insert, update, delete on public.cart_items to authenticated;
+grant insert on public.reviews to authenticated;
+grant update on public.profiles to authenticated;
+grant update on public.notifications to authenticated;
+
+-- Functions: allow all, then take back the two that must stay internal.
+grant execute on all functions in schema public to anon, authenticated;
+revoke execute on function public.notify(uuid, text, text, text, text) from anon, authenticated;
+revoke execute on function public.confirm_payment(uuid, text, text, boolean, text) from anon, authenticated;
+
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+-- Check: both should be true
+select has_table_privilege('anon', 'public.categories', 'select') as anon_can_read,
+       has_function_privilege('authenticated', 'public.place_order(jsonb, uuid, payment_method)', 'execute') as can_checkout;
+
+
+-- ================= order lifecycle =================
+-- =============================================================================
+-- Book Bee — order & rental lifecycle
+--   confirmed → packed → out_for_delivery → delivered
+--   delivered: bought copies become 'sold'; rented copies become 'rented' and the
+--              rental clock starts (starts_at / due_at); buyers can now review.
+--   cancel:    customer (before packing) or ops; copies go back on the shelf,
+--              held deposits are marked refunded.
+--   returns:   active/overdue → return_requested → inspecting → complete_inspection()
+--   overdue:   mark_overdue_rentals() flags late rentals (scheduled daily if pg_cron is on).
+-- Ops actions work for staff users AND from the Supabase SQL Editor / service role,
+-- so the team can run the business before an admin screen exists.
+-- =============================================================================
+
+-- Staff user, service role, or someone running SQL directly in the dashboard.
+create or replace function is_operator() returns boolean
+language sql stable security definer set search_path = public as $$
+  select is_staff()
+      or coalesce(auth.role(), '') = 'service_role'
+      or session_user in ('postgres', 'supabase_admin');
+$$;
+
+-- Earlier staff RPCs only accepted staff *users*; let ops run them from SQL too.
+create or replace function verify_listing(
+  p_listing uuid, p_decision verification_decision, p_condition int, p_photos_match boolean, p_price_fair boolean, p_notes text
+) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_seller uuid; v_title text;
+begin
+  if not is_operator() then raise exception 'Staff only'; end if;
+  perform set_config('bookbee.system', 'on', true);
+  select l.seller_id, b.title into v_seller, v_title from listings l join books b on b.id = l.book_id where l.id = p_listing;
+  if v_seller is null then raise exception 'Listing not found'; end if;
+  insert into verification_reviews (listing_id, reviewer_id, decision, assessed_condition, photos_match, price_fair, notes)
+  values (p_listing, auth.uid(), p_decision, p_condition, p_photos_match, p_price_fair, p_notes);
+  if p_decision = 'approved' then
+    update listings set status = 'available', verified_condition = p_condition, verified_at = now(), rejection_reason = null where id = p_listing;
+    update deliveries set status = 'delivered', updated_at = now() where listing_id = p_listing and kind = 'seller_pickup' and status <> 'delivered';
+    perform notify(v_seller, 'listing', 'Listing approved', v_title || ' is now live on Book Bee.', '/books/' || p_listing);
+  else
+    update listings set status = 'rejected', rejection_reason = coalesce(p_notes, 'Did not pass verification') where id = p_listing;
+    perform notify(v_seller, 'listing', 'Listing needs changes', coalesce(p_notes, ''), '/sell/listings');
+  end if;
+  insert into audit_log (actor, action, entity, entity_id, detail)
+  values (auth.uid(), 'verify', 'listing', p_listing, jsonb_build_object('decision', p_decision, 'condition', p_condition));
+end $$;
+
+create or replace function complete_inspection(p_rental uuid, p_condition int, p_deduction numeric, p_notes text) returns void
+language plpgsql security definer set search_path = public as $$
+declare r rentals; v_refund numeric;
+begin
+  if not is_operator() then raise exception 'Staff only'; end if;
+  perform set_config('bookbee.system', 'on', true);
+  select * into r from rentals where id = p_rental for update;
+  if not found then raise exception 'Rental not found'; end if;
+  if r.status not in ('return_requested', 'return_in_transit', 'inspecting') then raise exception 'This rental has not been returned yet'; end if;
+  if p_deduction < 0 or p_deduction > r.deposit then raise exception 'Deduction must be between 0 and the deposit'; end if;
+  v_refund := r.deposit - p_deduction;
+
+  insert into rental_returns (rental_id) values (p_rental) on conflict (rental_id) do nothing;
+  update rental_returns set received_at = coalesce(received_at, now()), inspected_by = auth.uid(), inspected_at = now(),
+         condition_on_return = p_condition, damage_notes = p_notes, deduction = p_deduction, refund_amount = v_refund
+  where rental_id = p_rental;
+
+  if p_deduction > 0 then
+    insert into deposit_transactions (rental_id, kind, amount, note) values (p_rental, 'deduction', p_deduction, p_notes);
+  end if;
+  if v_refund > 0 then
+    insert into deposit_transactions (rental_id, kind, amount, note) values (p_rental, 'refund', v_refund, 'Deposit refund');
+  end if;
+
+  update rentals set status = 'completed', returned_at = coalesce(returned_at, now()),
+         deposit_status = case when v_refund = r.deposit then 'refunded'::deposit_status
+                               when v_refund = 0 then 'forfeited'::deposit_status
+                               else 'partially_refunded'::deposit_status end
+  where id = p_rental;
+  update listings set status = 'available', verified_condition = p_condition where id = r.listing_id;
+  update deliveries set status = 'delivered', updated_at = now() where rental_id = p_rental and kind = 'rental_collection' and status <> 'delivered';
+
+  perform notify(r.user_id, 'deposit', 'Deposit update',
+    case when p_deduction = 0 then 'No damage found. Your full deposit is on its way back.'
+         else 'Inspection done. Rs ' || v_refund || ' refunded after a Rs ' || p_deduction || ' deduction.' end, '/library');
+end $$;
+
+-- ---------------------------------------------------------------- move an order forward
+create or replace function advance_order(p_order uuid, p_status order_status, p_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  o orders;
+  v_delivery uuid;
+  v_rank int;
+  v_cur int;
+  it record;
+begin
+  if not is_operator() then raise exception 'Staff only'; end if;
+  perform set_config('bookbee.system', 'on', true);
+
+  select * into o from orders where id = p_order for update;
+  if not found then raise exception 'Order not found'; end if;
+  if o.status = 'cancelled' then raise exception 'Order is cancelled'; end if;
+  if p_status not in ('confirmed', 'packed', 'out_for_delivery', 'delivered') then
+    raise exception 'Use cancel_order() to cancel';
+  end if;
+
+  v_rank := array_position(array['pending_payment','confirmed','packed','out_for_delivery','delivered']::order_status[], p_status);
+  v_cur  := array_position(array['pending_payment','confirmed','packed','out_for_delivery','delivered']::order_status[], o.status);
+  if v_rank <= v_cur then raise exception 'Order is already %', o.status; end if;
+
+  update orders set status = p_status where id = p_order;
+
+  select id into v_delivery from deliveries where order_id = p_order and kind = 'customer_delivery' order by created_at limit 1;
+  if v_delivery is not null then
+    update deliveries
+       set status = case p_status when 'packed' then 'picked_up'::delivery_status
+                                  when 'out_for_delivery' then 'out_for_delivery'::delivery_status
+                                  when 'delivered' then 'delivered'::delivery_status
+                                  else status end,
+           tracking_note = coalesce(p_note, tracking_note),
+           updated_at = now()
+     where id = v_delivery;
+    if p_status <> 'confirmed' then
+      insert into delivery_events (delivery_id, status, note)
+      values (v_delivery,
+              case p_status when 'packed' then 'picked_up'::delivery_status
+                            when 'out_for_delivery' then 'out_for_delivery'::delivery_status
+                            else 'delivered'::delivery_status end,
+              coalesce(p_note, case p_status when 'packed' then 'Packed by Book Bee'
+                                             when 'out_for_delivery' then 'Out for delivery'
+                                             else 'Delivered' end));
+    end if;
+  end if;
+
+  if p_status = 'delivered' then
+    for it in select * from order_items where order_id = p_order loop
+      if it.kind = 'buy' then
+        update listings set status = 'sold' where id = it.listing_id;
+      else
+        update listings set status = 'rented' where id = it.listing_id;
+        update rentals set status = 'active', starts_at = now(), due_at = now() + make_interval(days => rental_days)
+         where order_item_id = it.id and status = 'awaiting_delivery';
+      end if;
+    end loop;
+    -- Pay-on-delivery is collected at the door.
+    update payments set status = 'succeeded', updated_at = now() where order_id = p_order and method = 'cod' and status = 'pending';
+    perform notify(o.user_id, 'order', 'Delivered', 'Your books have arrived. Happy reading! Rate the seller from your Library.', '/library');
+  elsif p_status = 'out_for_delivery' then
+    perform notify(o.user_id, 'order', 'Out for delivery', 'Your Book Bee parcel is on its way today.', '/orders/' || p_order);
+  elsif p_status = 'packed' then
+    perform notify(o.user_id, 'order', 'Packed', 'Your books are packed and ready to go.', '/orders/' || p_order);
+  end if;
+
+  insert into audit_log (actor, action, entity, entity_id, detail)
+  values (auth.uid(), 'advance', 'order', p_order, jsonb_build_object('to', p_status));
+end $$;
+
+-- ---------------------------------------------------------------- cancel an order
+-- Customers can cancel their own order until it is packed; ops can cancel until delivered.
+create or replace function cancel_order(p_order uuid, p_reason text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare o orders; v_ops boolean := is_operator();
+begin
+  select * into o from orders where id = p_order for update;
+  if not found then raise exception 'Order not found'; end if;
+  if not v_ops and o.user_id is distinct from auth.uid() then raise exception 'Order not found'; end if;
+  if o.status = 'cancelled' then return; end if;
+  if o.status = 'delivered' then raise exception 'Delivered orders cannot be cancelled'; end if;
+  if not v_ops and o.status not in ('pending_payment', 'confirmed') then
+    raise exception 'This order is already packed. Contact Book Bee to cancel it.';
+  end if;
+
+  perform set_config('bookbee.system', 'on', true);
+  update orders set status = 'cancelled' where id = p_order;
+  update listings set status = 'available'
+   where id in (select listing_id from order_items where order_id = p_order) and status = 'reserved';
+  -- Held deposits were never earned: release them in full.
+  insert into deposit_transactions (rental_id, kind, amount, note)
+  select r.id, 'refund', r.deposit, 'Order cancelled'
+    from rentals r join order_items oi on oi.id = r.order_item_id
+   where oi.order_id = p_order and r.deposit_status = 'held';
+  update rentals set deposit_status = 'refunded', status = 'completed'
+   where order_item_id in (select id from order_items where order_id = p_order) and status = 'awaiting_delivery';
+  update payments set status = case when status = 'succeeded' then 'refunded'::payment_status else 'failed'::payment_status end,
+         failure_reason = coalesce(p_reason, 'Order cancelled'), updated_at = now()
+   where order_id = p_order;
+  update deliveries set status = 'failed', tracking_note = 'Cancelled', updated_at = now()
+   where order_id = p_order and status <> 'delivered';
+
+  perform notify(o.user_id, 'order', 'Order cancelled',
+    coalesce(p_reason, 'Your order was cancelled. Anything you paid will be refunded.'), '/orders/' || p_order);
+  insert into audit_log (actor, action, entity, entity_id, detail)
+  values (auth.uid(), 'cancel', 'order', p_order, jsonb_build_object('reason', p_reason));
+end $$;
+
+-- ---------------------------------------------------------------- returns
+-- Ops: the courier has collected the book and it is at Book Bee for inspection.
+create or replace function receive_return(p_rental uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_operator() then raise exception 'Staff only'; end if;
+  update rentals set status = 'inspecting', returned_at = coalesce(returned_at, now())
+   where id = p_rental and status in ('return_requested', 'return_in_transit', 'active', 'overdue');
+  if not found then raise exception 'Rental not found or already completed'; end if;
+  insert into rental_returns (rental_id, received_at) values (p_rental, now())
+  on conflict (rental_id) do update set received_at = coalesce(rental_returns.received_at, now());
+  update deliveries set status = 'delivered', updated_at = now()
+   where rental_id = p_rental and kind = 'rental_collection' and status <> 'delivered';
+end $$;
+
+-- Flag late rentals and remind the reader. Safe to run any time.
+create or replace function mark_overdue_rentals() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int := 0; r record;
+begin
+  for r in update rentals set status = 'overdue'
+            where status = 'active' and due_at < now()
+            returning id, user_id loop
+    n := n + 1;
+    perform notify(r.user_id, 'rental', 'Rental overdue', 'Your rental is past its due date. Request a return pickup from your Library.', '/library');
+  end loop;
+  return n;
+end $$;
+
+-- Gentle reminder two days before the due date (once per rental).
+create or replace function remind_due_rentals() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int := 0; r record;
+begin
+  for r in select id, user_id from rentals
+            where status = 'active' and due_at between now() and now() + interval '2 days'
+              and not exists (select 1 from notifications nt
+                               where nt.user_id = rentals.user_id and nt.kind = 'rental_due' and nt.href = '/library#' || rentals.id) loop
+    n := n + 1;
+    insert into notifications (user_id, kind, title, body, href)
+    values (r.user_id, 'rental_due', 'Due soon', 'A rental is due in the next two days. Schedule a return pickup or finish that last chapter.', '/library#' || r.id);
+  end loop;
+  return n;
+end $$;
+
+-- ---------------------------------------------------------------- permissions
+revoke execute on function advance_order(uuid, order_status, text) from public, anon;
+revoke execute on function receive_return(uuid) from public, anon;
+revoke execute on function mark_overdue_rentals() from public, anon, authenticated;
+revoke execute on function remind_due_rentals() from public, anon, authenticated;
+grant execute on function is_operator() to anon, authenticated;
+grant execute on function cancel_order(uuid, text) to authenticated;
+grant execute on function advance_order(uuid, order_status, text) to authenticated;   -- still checks is_operator()
+grant execute on function receive_return(uuid) to authenticated;                      -- still checks is_operator()
+grant execute on all functions in schema public to service_role;
+
+-- ---------------------------------------------------------------- daily schedule (optional)
+-- Uses pg_cron when it's available on the project; skipped quietly otherwise.
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('bookbee-overdue', '30 3 * * *', 'select public.mark_overdue_rentals(); select public.remind_due_rentals();');
+exception when others then
+  raise notice 'pg_cron not available (%). Run mark_overdue_rentals() daily another way.', sqlerrm;
+end $$;
+
+-- Check: should list the new functions
+select proname from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname in ('advance_order', 'cancel_order', 'receive_return', 'mark_overdue_rentals', 'remind_due_rentals', 'is_operator')
+ order by 1;
+
+
+-- ================= admin + onboarding =================
+-- =============================================================================
+-- Book Bee — admin dashboard support + new-user onboarding
+-- =============================================================================
+
+-- ---------------------------------------------------------------- onboarding
+alter table profiles add column if not exists onboarded_at timestamptz;
+alter table profiles add column if not exists interests text[] not null default '{}';
+alter table profiles add column if not exists area text;
+
+-- Existing seed sellers don't need the welcome screen.
+update profiles set onboarded_at = coalesce(onboarded_at, created_at)
+ where id in (select id from auth.users where email like '%@seed.bookbee.local');
+
+-- ---------------------------------------------------------------- admin permissions
+-- Staff edit commercial settings from the dashboard (RLS policy "settings staff" already limits to staff).
+grant update on platform_settings to authenticated;
+
+-- Admins promote/demote team members. Customers can never change their own role
+-- (the "profiles self update" policy pins role to its current value).
+create or replace function set_user_role(p_user uuid, p_role app_role) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (exists (select 1 from profiles where id = auth.uid() and role = 'admin')
+          or coalesce(auth.role(), '') = 'service_role'
+          or session_user in ('postgres', 'supabase_admin')) then
+    raise exception 'Only admins can change roles';
+  end if;
+  if p_user = auth.uid() and p_role <> 'admin' then
+    raise exception 'You cannot remove your own admin access';
+  end if;
+  update profiles set role = p_role where id = p_user;
+  insert into audit_log (actor, action, entity, entity_id, detail)
+  values (auth.uid(), 'set_role', 'profile', p_user, jsonb_build_object('role', p_role));
+end $$;
+revoke execute on function set_user_role(uuid, app_role) from public, anon;
+grant execute on function set_user_role(uuid, app_role) to authenticated;
+
+-- Staff can read every notification (for support) and every address on an order is already
+-- snapshotted on the order itself, so no extra address access is needed.
+drop policy if exists "notifications staff read" on notifications;
+create policy "notifications staff read" on notifications for select using (is_staff());
+
+-- Settings changes are audited.
+create or replace function audit_settings() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  insert into audit_log (actor, action, entity, detail)
+  values (auth.uid(), 'update', 'platform_settings', to_jsonb(new) - 'updated_at');
+  return new;
+end $$;
+drop trigger if exists settings_audit on platform_settings;
+create trigger settings_audit before update on platform_settings for each row execute function audit_settings();
+
+-- Check
+select column_name from information_schema.columns
+ where table_schema = 'public' and table_name = 'profiles' and column_name in ('onboarded_at', 'interests', 'area');
