@@ -58,11 +58,11 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
         <div className="pointer-events-none absolute right-[-10%] top-[8%] h-[80vh] w-[70vw] rounded-full bg-[#fff3c4] blur-[120px] max-md:left-[-20%] max-md:top-[-10%] max-md:w-[140vw]" />
 
         {/* below lg the scene gets its own box above the copy so they never collide */}
-        <div className="absolute inset-x-0 top-14 h-[36%] lg:inset-0 lg:top-0 lg:h-auto">
+        <div className="absolute inset-x-0 top-14 h-[28%] max-h-[300px] lg:inset-0 lg:max-h-none lg:top-0 lg:h-auto">
           <HeroScene books={books} progress={progress} />
         </div>
 
-        <div data-copy-a className="pointer-events-none relative z-10 flex h-full items-end pb-[7vh] lg:items-center lg:pb-0">
+        <div data-copy-a className="pointer-events-none relative z-10 flex h-full items-end pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-[7vh] lg:items-center lg:pb-0">
           <div className="shell">
             <div className="max-w-[34rem]">
               <p data-fade className="eyebrow mb-6">
@@ -77,18 +77,18 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
                   </span>
                 ))}
               </h1>
-              <p data-fade className="mt-6 max-w-[27rem] text-[1.1rem] leading-relaxed text-ink-soft">
+              <p data-fade className="mt-4 max-w-[27rem] text-[1rem] leading-relaxed text-ink-soft sm:mt-6 sm:text-[1.1rem]">
                 Second-hand books, checked by hand and delivered by us. Own one from {`₹${stats.cheapest}`}, borrow one for a fortnight, or let the ones on
                 your shelf find their next reader.
               </p>
-              <div data-fade className="pointer-events-auto mt-9 flex flex-wrap gap-3">
+              <div data-fade className="pointer-events-auto mt-7 flex flex-wrap gap-2.5 sm:mt-9 sm:gap-3">
                 <Link
                   href="/explore"
-                  className="inline-flex h-12 items-center gap-2 rounded-full bg-honey px-6 text-[0.92rem] font-medium text-ink shadow-[0_1px_0_rgba(255,255,255,.6)_inset,0_10px_24px_-10px_rgba(200,154,31,.8)] transition hover:bg-[#f5d264]"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-honey px-5 text-[0.88rem] sm:h-12 sm:px-6 sm:text-[0.92rem] font-medium text-ink shadow-[0_1px_0_rgba(255,255,255,.6)_inset,0_10px_24px_-10px_rgba(200,154,31,.8)] transition hover:bg-[#f5d264]"
                 >
                   Browse {stats.listings} books <ArrowIcon width={16} height={16} />
                 </Link>
-                <Link href="/sell" className="inline-flex h-12 items-center rounded-full border border-honey/70 bg-white/70 px-6 text-[0.92rem] font-medium backdrop-blur transition hover:border-honey-deep">
+                <Link href="/sell" className="inline-flex h-11 items-center rounded-full border border-honey/70 bg-white/70 px-5 text-[0.88rem] sm:h-12 sm:px-6 sm:text-[0.92rem] font-medium backdrop-blur transition hover:border-honey-deep">
                   Sell your books
                 </Link>
               </div>

@@ -479,11 +479,17 @@ function Scene({ books, progress }: Props) {
       // Visible half-extents of the z=0 plane, so the cluster is placed in screen terms.
       const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
       const halfW = halfH * camera.aspect;
-      const desktop = w >= 1024;
+      // Same test as Tailwind's `lg:` (window width incl. scrollbar), so the 3D layout and the CSS layout always agree.
+      const desktop = window.matchMedia("(min-width: 1024px)").matches;
       if (desktop) {
-        layoutX = Math.min(halfW * 0.44, 3.2);
+        // Keep the cluster in the free space right of the headline column (~560px of copy + gutter),
+        // centred there, and shrink it on narrower laptops so it never overlaps the text.
+        const pxPerUnit = w / 2 / halfW;
+        const textRight = Math.min(Math.max(w * 0.48, 600), 680); // headline is ~570px wide at 1024px
+        const freePx = w - textRight - 24;
+        layoutX = (textRight + freePx / 2 - w / 2) / pxPerUnit;
         layoutY = -0.1;
-        baseScale = Math.min(0.82, halfW / 6.6, halfH / 3.9);
+        baseScale = Math.max(0.42, Math.min(0.82, halfH / 3.9, freePx / pxPerUnit / 6.6)); // cluster spans ~6.6 units incl. perspective
       } else {
         // Own box above the copy: centre the cluster and fit it to the box.
         layoutX = 0;
