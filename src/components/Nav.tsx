@@ -51,7 +51,7 @@ export function Nav({ userName, unread = 0, isStaff = false }: { userName: strin
         scrolled || open ? "border-b border-line/70 bg-paper/90 backdrop-blur-[8px]" : "border-b border-transparent",
       )}
     >
-      <nav className="shell flex h-14 items-center justify-between gap-6 text-[0.84rem]">
+      <nav className="shell flex h-14 items-center justify-between gap-6 text-[0.84rem] watch:gap-1">
         <Link href="/" aria-label="Book Bee home" className="shrink-0">
           <Logo />
         </Link>

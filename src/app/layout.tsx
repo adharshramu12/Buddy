@@ -26,6 +26,8 @@ export const metadata: Metadata = {
   keywords: ["second hand books Vijayawada", "rent books", "sell old books", "used textbooks", "book rental India", "Book Bee"],
   appleWebApp: { capable: true, title: "Book Bee", statusBarStyle: "default" },
   formatDetection: { telephone: false },
+  // Apple Watch: render at the watch's real width (our compact layout) instead of a shrunken desktop page.
+  other: { "disabled-adaptations": "watch" },
 };
 
 export const viewport: Viewport = {

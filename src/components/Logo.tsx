@@ -29,7 +29,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span className={clsx("inline-flex items-center gap-2 text-ink", className)}>
       <LogoMark />
-      <span className="font-serif text-[1.22rem] font-semibold tracking-[-0.02em]">Book Bee</span>
+      <span className="font-serif text-[1.22rem] font-semibold tracking-[-0.02em] watch:sr-only">Book Bee</span>
     </span>
   );
 }

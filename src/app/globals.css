@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* ---------------------------------------------------------------------------
+   Device variants (use like `watch:hidden`, `short:static`)
+   watch  — smart watches and very narrow screens (Apple Watch ~184–205px, Wear OS ~192–240px)
+   short  — landscape phones / foldables, where the screen is wider than it is tall
+--------------------------------------------------------------------------- */
+@custom-variant watch (@media (max-width: 299px));
+@custom-variant short (@media (max-height: 520px) and (orientation: landscape));
+
 /*
   Book Bee — design tokens, from the brand mood board.
   Butter-yellow base, mint and peach panels, dashed honey outlines, charcoal ink.
@@ -193,5 +201,128 @@ html.lenis body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===========================================================================
+   Device & system compatibility
+   =========================================================================== */
+
+/* Older Safari (< 15.4) has no dynamic viewport units: fall back to vh. */
+@supports not (height: 100dvh) {
+  .h-dvh {
+    height: 100vh;
+  }
+  .min-h-dvh {
+    min-height: 100vh;
+  }
+}
+
+/* Smart watches: smaller root type (every rem-based size scales down), single column, no decoration. */
+@media (max-width: 299px) {
+  html {
+    font-size: 13px;
+  }
+  .shell {
+    padding-inline: 0.75rem;
+  }
+  main .grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .grain::before,
+  .honeycomb {
+    display: none;
+  }
+}
+
+/* Big monitors, 4K and TVs viewed from a distance: a little more room and larger type. */
+@media (min-width: 1920px) {
+  .shell {
+    max-width: 1480px;
+  }
+}
+@media (min-width: 2560px) {
+  html {
+    font-size: 18px;
+  }
+  .shell {
+    max-width: 1760px;
+  }
+}
+
+/* Keyboard, TV remote (D-pad) and switch users: unmistakable focus. */
+:focus-visible {
+  outline-width: 3px;
+}
+
+/* "Increase contrast" (iOS / macOS) and similar: darker secondary text and lines. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-ink-soft: #2f2e2b;
+    --color-mute: #4a4740;
+    --color-line: #9c8f6a;
+  }
+  .dashed,
+  .panel {
+    border-color: #8a6d12;
+  }
+}
+
+/* "Reduce transparency": solid bars instead of frosted glass. */
+@media (prefers-reduced-transparency: reduce) {
+  header,
+  nav[aria-label="Primary"] {
+    background-color: var(--color-paper) !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Windows High Contrast / forced colours: let the system palette win, keep shapes visible. */
+@media (forced-colors: active) {
+  .card,
+  .panel,
+  .dashed,
+  .field,
+  a[class*="rounded-full"],
+  button[class*="rounded-full"] {
+    border: 1px solid CanvasText;
+  }
+  .grain::before {
+    display: none;
+  }
+  canvas {
+    forced-color-adjust: none;
+  }
+}
+
+/* Printing an order or a policy page: content only, black on white. */
+@media print {
+  header,
+  footer,
+  nav[aria-label="Primary"],
+  [data-sonner-toaster],
+  section[aria-label="Book Bee"] canvas,
+  .grain::before {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body {
+    padding: 0 !important;
+  }
+  main {
+    padding-top: 0 !important;
+  }
+  .card,
+  .panel {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.8em;
   }
 }

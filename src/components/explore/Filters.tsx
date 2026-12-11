@@ -52,7 +52,7 @@ export function Filters({ categories }: { categories: Category[] }) {
       </form>
 
       {/* Phones: one swipeable row of chips. Larger screens: wrap. */}
-      <div className="-mx-5 flex [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x items-center gap-2 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&>*]:shrink-0 [&>*]:snap-start">
+      <div className="-mx-5 flex watch:mx-0 watch:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden snap-x items-center gap-2 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&>*]:shrink-0 [&>*]:snap-start">
         <div className="flex rounded-full bg-cream p-1">
           {MODES.map(([v, label]) => (
             <button

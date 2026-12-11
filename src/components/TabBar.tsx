@@ -59,7 +59,7 @@ export function TabBar() {
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-50 border-t border-line/80 bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-[8px] md:hidden"
     >
-      <ul className="mx-auto grid h-16 max-w-md grid-cols-5">
+      <ul className="mx-auto grid h-16 max-w-md grid-cols-5 watch:h-12">
         {TABS.map((t) => {
           const active = t.match(path);
           return (
@@ -71,7 +71,7 @@ export function TabBar() {
               >
                 <span
                   className={clsx(
-                    "grid h-8 w-12 place-items-center rounded-full transition-colors duration-300",
+                    "grid h-8 w-12 place-items-center rounded-full transition-colors duration-300 watch:w-9",
                     active ? "bg-honey text-ink" : "text-ink-soft",
                   )}
                 >
@@ -79,7 +79,7 @@ export function TabBar() {
                     {t.icon}
                   </svg>
                 </span>
-                <span className={active ? "text-ink" : "text-mute"}>{t.label}</span>
+                <span className={clsx(active ? "text-ink" : "text-mute", "watch:sr-only")}>{t.label}</span>
                 {t.href === "/cart" && hydrated && count > 0 && (
                   <span className="absolute right-[18%] top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[0.58rem] font-semibold text-paper">
                     {count}
