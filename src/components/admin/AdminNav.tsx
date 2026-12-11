@@ -17,15 +17,16 @@ const ITEMS = [
   { href: "/admin/stock", label: "Add stock", key: null },
   { href: "/admin/users", label: "Users", key: null },
   { href: "/admin/activity", label: "Activity log", key: null },
+  { href: "/admin/ai-keys", label: "AI keys", key: "ai" },
   { href: "/admin/settings", label: "Settings", key: null },
 ] as const;
 
-export function AdminNav({ counts }: { counts: Record<"verification" | "orders" | "rentals" | "payouts" | "reports" | "support", number> }) {
+export function AdminNav({ counts, isAdmin }: { counts: Record<"verification" | "orders" | "rentals" | "payouts" | "reports" | "support" | "ai", number>; isAdmin: boolean }) {
   const path = usePathname();
   return (
     <nav aria-label="Admin">
       <ul className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] lg:flex-col lg:px-3 lg:pb-0 [&::-webkit-scrollbar]:hidden">
-        {ITEMS.map((it) => {
+        {ITEMS.filter((it) => isAdmin || it.href !== "/admin/ai-keys").map((it) => {
           const active = it.href === "/admin" ? path === "/admin" : path.startsWith(it.href);
           const n = it.key ? counts[it.key] : 0;
           return (

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireStaff } from "@/lib/admin";
+import { keysNeedingAttention, type KeyState } from "@/lib/ai/key-status";
 import { LogoMark } from "@/components/Logo";
 import { AdminNav } from "@/components/admin/AdminNav";
 
@@ -9,7 +10,8 @@ export const metadata: Metadata = { title: { default: "Admin", template: "%s · 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const { supabase, profile } = await requireStaff();
 
-  const [pending, orders, returns, overdue, payouts, reports, support] = await Promise.all([
+  const isAdmin = profile.role === "admin";
+  const [pending, orders, returns, overdue, payouts, reports, support, aiKeys] = await Promise.all([
     supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "pending_verification"),
     supabase.from("orders").select("id", { count: "exact", head: true }).in("status", ["confirmed", "packed", "out_for_delivery"]),
     supabase.from("rentals").select("id", { count: "exact", head: true }).in("status", ["return_requested", "return_in_transit", "inspecting"]),
@@ -17,7 +19,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     supabase.from("order_items").select("id", { count: "exact", head: true }).eq("payout_status", "payable"),
     supabase.from("listing_reports").select("id", { count: "exact", head: true }).eq("status", "open"),
     supabase.from("support_tickets").select("id", { count: "exact", head: true }).in("status", ["open", "in_progress"]),
+    // Keys that need a person: rejected, or every key used up. Admin-only table.
+    isAdmin ? supabase.from("ai_keys").select("id, status, enabled, limited_until") : Promise.resolve({ data: null }),
   ]);
+  const aiAttention = keysNeedingAttention((aiKeys.data ?? []) as KeyState[]);
 
   const counts = {
     verification: pending.count ?? 0,
@@ -26,6 +31,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     payouts: payouts.error ? 0 : (payouts.count ?? 0),
     reports: reports.error ? 0 : (reports.count ?? 0),
     support: support.error ? 0 : (support.count ?? 0),
+    ai: aiAttention,
   };
 
   return (
@@ -43,7 +49,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             View site
           </Link>
         </div>
-        <AdminNav counts={counts} />
+        <AdminNav counts={counts} isAdmin={isAdmin} />
         <div className="hidden px-5 pb-6 lg:absolute lg:bottom-0 lg:block">
           <p className="text-sm font-medium">{profile.display_name ?? "Staff"}</p>
           <p className="text-xs capitalize text-mute">{profile.role}</p>

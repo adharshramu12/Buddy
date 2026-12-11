@@ -56,3 +56,7 @@ test("home page links to the founder's story", async ({ page }) => {
   await page.getByRole("link", { name: /read our story/i }).click();
   await expect(page).toHaveURL(/\/about$/);
 });
+test("AI keys admin page is behind sign-in", async ({ page }) => {
+  await page.goto("/admin/ai-keys");
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin|\/login\?next=\/admin/);
+});

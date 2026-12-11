@@ -71,13 +71,13 @@ export async function POST(request: Request) {
         if (body.conversationId && error.code === "P0002") {
           const fresh = await supabase.rpc("assistant_open", { p_conversation: null, p_token: body.token });
           if (fresh.error) throw fresh.error;
-          return json({ conversationId: fresh.data, messages: [], ai: aiConfigured() });
+          return json({ conversationId: fresh.data, messages: [], ai: await aiConfigured() });
         }
         throw error;
       }
       const { data: h, error: hErr } = await supabase.rpc("assistant_history", { p_conversation: id, p_token: body.token, p_limit: 30 });
       if (hErr) throw hErr;
-      return json({ conversationId: id, messages: (h as { messages: unknown[] }).messages, ai: aiConfigured() });
+      return json({ conversationId: id, messages: (h as { messages: unknown[] }).messages, ai: await aiConfigured() });
     }
 
     if (body.action === "message") {
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       if (!minute.ok || !day.ok) {
         return json({ error: "You're sending messages quickly. Give me a few seconds.", retryAfter: Math.min(minute.retryAfter, day.retryAfter) }, 429);
       }
-      if (!aiConfigured()) {
+      if (!(await aiConfigured())) {
         return json({ reply: "Our assistant is resting right now. Leave your number and the problem below and the team will call you.", handoff: true, links: [], ticket: null });
       }
       let name: string | null = null;
