@@ -22,6 +22,10 @@ services:
         sync: false
       - key: NEXT_PUBLIC_ONLINE_PAYMENTS
         value: "off"
+      - key: NEXT_PUBLIC_SERVICE_PIN_PREFIXES
+        value: "520,521"
+      - key: MAINTENANCE_MODE
+        value: "off"
       - key: NEXT_PUBLIC_SITE_URL
         sync: false
       - key: UPSTASH_REDIS_REST_URL

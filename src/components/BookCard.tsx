@@ -4,6 +4,7 @@ import type { Listing } from "@/lib/types";
 import { inr } from "@/lib/pricing";
 import { hash } from "@/lib/cover-style";
 import { Cover } from "./Cover";
+import { SaveButton } from "./SaveButton";
 
 const STAGES = ["bg-butter/70", "bg-mint", "bg-cream", "bg-blush/70"];
 
@@ -28,9 +29,9 @@ export function BookCard({ l }: { l: Listing }) {
   const canRent = l.mode !== "buy";
   const stage = STAGES[hash(l.id) % STAGES.length];
   return (
+    <div data-reveal className="relative">
     <Link
       href={`/books/${l.id}`}
-      data-reveal
       className="group block rounded-[1.6rem] border border-line/80 bg-[#fffef9] p-2.5 shadow-[var(--shadow-soft)] transition-[box-shadow,transform] duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1 hover:shadow-[var(--shadow-lift)]"
     >
       <div className={clsx("relative rounded-[1.2rem] px-[16%] pb-[13%] pt-[15%]", stage)}>
@@ -56,5 +57,7 @@ export function BookCard({ l }: { l: Listing }) {
         </div>
       </div>
     </Link>
+    <SaveButton id={l.id} title={l.title} variant="icon" className="absolute left-5 top-5 z-10" />
+    </div>
   );
 }

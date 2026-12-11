@@ -6,6 +6,9 @@ import { headers } from "next/headers";
 import { bustCatalog, cached, clientIp, rateLimit } from "@/lib/upstash";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
+import { SERVICE_AREA, isServiceablePin } from "@/lib/site";
+import { getListings } from "@/lib/data";
+import type { Listing } from "@/lib/types";
 import {
   addressSchema,
   cartLinesSchema,
@@ -16,6 +19,7 @@ import {
   profileSchema,
   resubmitSchema,
   returnSchema,
+  reportSchema,
   reviewSchema,
   uuid,
   type ListingInput,
@@ -69,6 +73,11 @@ export async function placeOrder(input: unknown): Promise<Result<string>> {
   const { lines, addressId, method } = parsed.data;
   const slow = await throttle(user!.id);
   if (slow) return slow;
+
+  // Saved addresses may predate the delivery-area rule: check before taking the order.
+  const { data: address } = await supabase.from("addresses").select("pincode").eq("id", addressId).eq("user_id", user!.id).maybeSingle();
+  if (!address) return { ok: false, error: "Choose a delivery address." };
+  if (!isServiceablePin(address.pincode)) return { ok: false, error: `We don't deliver to PIN ${address.pincode} yet. Book Bee currently delivers in ${SERVICE_AREA}.` };
 
   const { data, error: e } = await supabase.rpc("place_order", {
     p_lines: lines.map((l) => ({ listing_id: l.listingId, kind: l.kind })),
@@ -331,6 +340,61 @@ export async function savePayoutUpi(_: unknown, form: FormData): Promise<Result>
   const { error: e } = await supabase.from("profiles").update({ payout_upi: upi || null }).eq("id", user.id);
   if (e) return dbError("save_payout_upi", e);
   revalidatePath("/sell/earnings");
+  return { ok: true };
+}
+
+/* -------------------------------------------------------------- saved books */
+
+/** Fresh data for the ids a reader saved on their device. Ids no longer on sale are reported back so the page can say so. */
+export async function getSavedListings(ids: unknown): Promise<{ listings: Listing[]; gone: string[] }> {
+  const parsed = uuid.array().max(60).safeParse(ids);
+  if (!parsed.success || !parsed.data.length) return { listings: [], gone: [] };
+  const catalogue = await getListings({}, 500);
+  const byId = new Map(catalogue.map((l) => [l.id, l]));
+  return {
+    listings: parsed.data.map((id) => byId.get(id)).filter((l): l is Listing => !!l),
+    gone: parsed.data.filter((id) => !byId.has(id)),
+  };
+}
+
+/* -------------------------------------------------------------- trust & safety */
+
+/** Flag a listing for Book Bee staff. The reporter's identity is never shown to the seller. */
+export async function reportListing(input: unknown): Promise<Result> {
+  const { supabase, user, error } = await authed();
+  if (!supabase || !user) return { ok: false, error: error! };
+  const parsed = reportSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const slow = await throttle(user.id);
+  if (slow) return slow;
+  const { listingId, reason, note } = parsed.data;
+  const { error: e } = await supabase.from("listing_reports").insert({ listing_id: listingId, reporter_id: user.id, reason, note });
+  if (e?.code === "23505") return { ok: true }; // already reported and still open
+  if (e?.code === "42P01") return { ok: false, error: "Reporting isn't switched on yet. Please contact support instead." };
+  if (e) return dbError("report_listing", e);
+  log.info("listing_reported", { listing: listingId, reason });
+  return { ok: true };
+}
+
+/* -------------------------------------------------------------- data rights (DPDP Act 2023) */
+
+/**
+ * Right to erasure. The database anonymises the account (orders are kept for accounting),
+ * disables sign-in and refuses while an order, rental or payout is still open.
+ */
+export async function deleteAccount(confirmation: string): Promise<Result> {
+  const { supabase, user, error } = await authed();
+  if (!supabase || !user) return { ok: false, error: error! };
+  if (confirmation.trim().toUpperCase() !== "DELETE") return { ok: false, error: "Type DELETE to confirm." };
+  const slow = await throttle(user.id);
+  if (slow) return slow;
+  const { error: e } = await supabase.rpc("delete_my_account");
+  if (e?.code === "PGRST202" || e?.code === "42883") return { ok: false, error: "Account deletion isn't switched on yet. Please contact support and we'll do it for you." };
+  if (e) return dbError("delete_account", e);
+  log.info("account_deleted", { user: user.id });
+  await supabase.auth.signOut();
+  await bustCatalog();
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

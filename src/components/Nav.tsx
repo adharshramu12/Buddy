@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
 import { Logo } from "./Logo";
-import { BagIcon, CloseIcon, MenuIcon, SearchIcon, UserIcon } from "./Icons";
+import { BagIcon, CloseIcon, HeartIcon, MenuIcon, SearchIcon, UserIcon } from "./Icons";
 import { useCart } from "@/lib/cart";
 
 const LINKS = [
@@ -97,6 +97,9 @@ export function Nav({ userName, unread = 0, isStaff = false }: { userName: strin
               )}
             </Link>
           )}
+          <Link href="/saved" aria-label="Saved books" className="hidden h-9 w-9 place-items-center rounded-full text-ink-soft hover:bg-ink/5 hover:text-ink md:grid">
+            <HeartIcon />
+          </Link>
           <Link href="/cart" aria-label={`Bag, ${count} items`} className="relative hidden h-9 w-9 place-items-center rounded-full text-ink-soft hover:bg-ink/5 hover:text-ink md:grid">
             <BagIcon />
             {hydrated && count > 0 && (

@@ -45,7 +45,7 @@ export default function Privacy() {
       </section>
       <section>
         <h2>Your rights</h2>
-        <p>You can see and update most of your data from your Profile. You can also ask us to access, correct or erase your data, withdraw consent, or nominate someone to act for you, by contacting <ContactLine />. We respond within 30 days. If you&rsquo;re not satisfied, you may complain to the Data Protection Board of India.</p>
+        <p>You can see and update most of your data from your Profile. Under <strong>Profile → Privacy &amp; your data</strong> you can download a copy of your data at any time, and delete your account yourself: we erase your name, phone, addresses and payout details and switch off sign-in, keeping only the order records the law requires (without your personal details). You can also ask us to access, correct or erase your data, withdraw consent, or nominate someone to act for you, by contacting <ContactLine />. We respond within 30 days. If you&rsquo;re not satisfied, you may complain to the Data Protection Board of India.</p>
       </section>
       <section>
         <h2>Security</h2>

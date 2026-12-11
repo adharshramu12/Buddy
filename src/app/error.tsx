@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { BeeIllustration } from "@/components/Logo";
 import { Button, ButtonLink } from "@/components/ui";
+import { reportClientError } from "@/lib/report-error";
 
-export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
+export default function Error({ error, retry }: { error: unknown; retry: () => void }) {
+  useEffect(() => reportClientError(error, "error-boundary"), [error]);
+  const digest = (error as { digest?: string } | null)?.digest;
 
   return (
     <div className="shell flex min-h-[75vh] flex-col items-center justify-center pt-24 text-center">
@@ -17,12 +17,12 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
         We couldn&rsquo;t load this page. It&rsquo;s probably a hiccup with the connection. Your bag is safe.
       </p>
       <div className="mt-8 flex gap-3">
-        <Button onClick={reset}>Try again</Button>
+        <Button onClick={() => retry()}>Try again</Button>
         <ButtonLink href="/" variant="secondary">
           Go home
         </ButtonLink>
       </div>
-      {error.digest && <p className="mt-6 text-xs text-mute">Reference {error.digest}</p>}
+      {digest && <p className="mt-6 text-xs text-mute">Reference {digest}</p>}
     </div>
   );
 }

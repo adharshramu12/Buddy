@@ -6,6 +6,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { TabBar } from "@/components/TabBar";
 import { SmoothScroll } from "@/components/SmoothScroll";
+import { ErrorReporter } from "@/components/ErrorReporter";
 import { HideOnAdmin } from "@/components/HideOnAdmin";
 import { OnboardingGate } from "@/components/OnboardingGate";
 import { getSessionUser } from "@/lib/supabase/server";
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           Skip to content
         </a>
         <SmoothScroll />
+        <ErrorReporter />
         {needsOnboarding && <OnboardingGate />}
         <HideOnAdmin>
           <Nav userName={name} unread={unread} isStaff={isStaff} />

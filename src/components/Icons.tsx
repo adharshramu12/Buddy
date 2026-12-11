@@ -15,6 +15,8 @@ const base = (p: P) => ({
 });
 
 export const SearchIcon = (p: P) => (<svg {...base(p)}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>);
+export const HeartIcon = (p: P) => (<svg {...base(p)}><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>);
+export const FlagIcon = (p: P) => (<svg {...base(p)}><path d="M6 21V4M6 4h11l-2 4 2 4H6" /></svg>);
 export const BagIcon = (p: P) => (<svg {...base(p)}><path d="M5 8h14l-1 12H6z" /><path d="M9 8V6.5a3 3 0 0 1 6 0V8" /></svg>);
 export const UserIcon = (p: P) => (<svg {...base(p)}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5" /></svg>);
 export const MenuIcon = (p: P) => (<svg {...base(p)}><path d="M4 9h16M4 15h16" /></svg>);

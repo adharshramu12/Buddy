@@ -1,3 +1,4 @@
+import { SERVICE_AREA, isServiceablePin } from "./site";
 import { z } from "zod";
 
 /*
@@ -70,8 +71,33 @@ export const addressSchema = z.object({
   line2: text(200).optional().transform((s) => s || null),
   landmark: text(120).optional().transform((s) => s || null),
   city: text(60).default("Vijayawada").transform((s) => s || "Vijayawada"),
-  pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "Enter a valid 6-digit PIN code."),
+  pincode: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d{5}$/, "Enter a valid 6-digit PIN code.")
+    .refine(isServiceablePin, `We only deliver in ${SERVICE_AREA} for now. Enter a PIN code in our area.`),
   is_default: z.boolean().default(false),
+});
+
+/** Reasons a reader can flag a listing. Must match listing_reports.reason in the database. */
+export const REPORT_REASONS = {
+  wrong_details: "Wrong title, author or edition",
+  condition: "Condition looks wrong",
+  prohibited: "Pirated or not allowed",
+  duplicate: "Duplicate listing",
+  suspicious: "Looks like a scam",
+  other: "Something else",
+} as const;
+
+export const reportSchema = z.object({
+  listingId: uuid,
+  reason: z.enum(Object.keys(REPORT_REASONS) as [keyof typeof REPORT_REASONS, ...(keyof typeof REPORT_REASONS)[]], "Pick a reason."),
+  note: z
+    .string()
+    .trim()
+    .max(500, "Keep it under 500 characters.")
+    .optional()
+    .transform((s) => s || null),
 });
 
 export const cartLinesSchema = z

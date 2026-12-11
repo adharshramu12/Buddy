@@ -5,6 +5,17 @@ import { clientIp, rateLimit } from "@/lib/upstash";
 
 const PROTECTED = ["/checkout", "/sell/new", "/sell/listings", "/sell/earnings", "/library", "/profile", "/orders"];
 
+/** Planned downtime switch: set MAINTENANCE_MODE=on. Staff, sign-in and health checks keep working. */
+const MAINTENANCE = process.env.MAINTENANCE_MODE === "on";
+const MAINTENANCE_OPEN = ["/admin", "/login", "/auth", "/api/health", "/_next", "/manifest.webmanifest", "/icon", "/apple-icon"];
+
+function maintenance() {
+  return new NextResponse(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Back soon · Book Bee</title><body style="font-family:system-ui;background:#fffaea;color:#2f2e2b;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center;padding:24px"><div><h1 style="font-family:Georgia,serif;font-weight:500">We&rsquo;re tidying the shelves.</h1><p>Book Bee is down for a short upgrade. Your orders and rentals are safe. Please check back in a few minutes.</p></div>`,
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Retry-After": "600", "Cache-Control": "no-store" } },
+  );
+}
+
 function tooMany(retryAfter: number) {
   return new NextResponse(
     `<!doctype html><meta charset="utf-8"><title>Slow down · Book Bee</title><body style="font-family:system-ui;background:#fffaea;color:#2f2e2b;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center"><div><h1 style="font-family:Georgia,serif;font-weight:500">Easy there, busy bee.</h1><p>Too many requests from your network. Please try again in a minute.</p></div>`,
@@ -20,6 +31,12 @@ function tooMany(retryAfter: number) {
  */
 export async function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
+  if (MAINTENANCE && !MAINTENANCE_OPEN.some((p) => pathname.startsWith(p))) return maintenance();
+
+  // One id per request, echoed in the response and available to logs, so a user's
+  // "reference" can be matched to server log lines.
+  const requestId = request.headers.get("x-request-id") ?? crypto.randomUUID();
+  request.headers.set("x-request-id", requestId);
 
   const ip = clientIp(request.headers);
   const page = await rateLimit("page", ip);
@@ -38,6 +55,7 @@ export async function proxy(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
+  response.headers.set("x-request-id", requestId);
   if (!isSupabaseConfigured) return response;
 
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -48,6 +66,7 @@ export async function proxy(request: NextRequest) {
       setAll(list) {
         list.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
+        response.headers.set("x-request-id", requestId);
         list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },

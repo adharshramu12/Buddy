@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import clsx from "clsx";
-import { AddAddress, DeleteAddress, MarkRead, ProfileForm } from "@/components/account/ProfileParts";
+import { AddAddress, DeleteAddress, MarkRead, PrivacyControls, ProfileForm } from "@/components/account/ProfileParts";
 import { PageHeader, Pill, SupabaseNotice } from "@/components/ui";
 import { signOut } from "@/app/actions";
 import { getSessionUser } from "@/lib/supabase/server";
@@ -51,7 +51,9 @@ export default async function Profile() {
               ["#orders", "Orders"],
               ["#details", "Details"],
               ["#addresses", "Addresses"],
+              ["#privacy", "Privacy & data"],
               ["/library", "Library"],
+              ["/saved", "Saved books"],
               ["/sell/listings", `Selling (${listingCount ?? 0})`],
               ["/sell/earnings", "Earnings"],
             ].map(([href, label]) => (
@@ -149,6 +151,11 @@ export default async function Profile() {
               ))}
               <AddAddress />
             </div>
+          </section>
+
+          <section id="privacy" className="scroll-mt-24">
+            <h2 className="display mb-6 text-3xl">Privacy &amp; your data</h2>
+            <PrivacyControls />
           </section>
 
           <form action={signOut} className="lg:hidden">

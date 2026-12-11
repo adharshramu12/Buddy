@@ -6,6 +6,8 @@ import { recordView } from "@/lib/upstash";
 import { Cover } from "@/components/Cover";
 import { BookCard } from "@/components/BookCard";
 import { PurchasePanel } from "@/components/book/PurchasePanel";
+import { ReportListing } from "@/components/book/ReportListing";
+import { SaveButton } from "@/components/SaveButton";
 import { ConditionMeter } from "@/components/ui";
 import { ShieldIcon, StarIcon, TruckIcon, ReturnIcon } from "@/components/Icons";
 import { getListing, getListings } from "@/lib/data";
@@ -106,7 +108,10 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
           <div>
             <p className="eyebrow mb-3">{l.categoryName}</p>
             <h1 className="display text-[clamp(2.6rem,5vw,4.2rem)]">{l.title}</h1>
-            <p className="mt-3 text-lg text-ink-soft">by {l.author}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-lg text-ink-soft">by {l.author}</p>
+              <SaveButton id={l.id} title={l.title} />
+            </div>
 
             <div className="mt-8">
               <PurchasePanel l={l} signedIn={!supabase || !!user} />
@@ -166,6 +171,10 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                 );
               })}
             </section>
+
+            <div className="mt-10 border-t border-line pt-6">
+              <ReportListing listingId={l.id} signedIn={!!user} />
+            </div>
           </div>
         </div>
       </div>

@@ -88,6 +88,13 @@ export async function markPayoutsPaid(itemIds: string[], reference: string): Pro
   return done(error);
 }
 
+export async function resolveReport(reportId: string, action: "dismiss" | "unlist", note?: string): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(reportId) || !["dismiss", "unlist"].includes(action)) return { ok: false, error: "Unknown report." };
+  const { error } = await supabase.rpc("resolve_report", { p_report: reportId, p_action: action, p_note: note?.trim().slice(0, 500) || null });
+  return done(error);
+}
+
 export async function setUserRole(userId: string, role: "customer" | "verifier" | "admin"): Promise<Result> {
   const { supabase } = await requireStaff();
   if (!isUuid(userId)) return { ok: false, error: "Unknown user." };

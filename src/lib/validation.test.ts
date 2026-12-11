@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressSchema, cartLinesSchema, firstError, listingSchema, placeOrderSchema, reviewSchema } from "./validation";
+import { addressSchema, cartLinesSchema, firstError, listingSchema, placeOrderSchema, reportSchema, reviewSchema } from "./validation";
+import { isServiceablePin } from "./site";
 
 const photo = "https://x.supabase.co/storage/v1/object/public/listing-photos/u/1.jpg";
 const base = {
@@ -62,6 +63,25 @@ describe("addressSchema", () => {
     expect(addressSchema.safeParse({ ...addr, phone: "12345" }).success).toBe(false);
     expect(addressSchema.safeParse({ ...addr, phone: "1234598765432" }).success).toBe(false); // no silent trimming
     expect(addressSchema.safeParse({ ...addr, pincode: "052001" }).success).toBe(false);
+  });
+
+  it("only accepts PIN codes inside the delivery area", () => {
+    expect(isServiceablePin("520010")).toBe(true); // Vijayawada
+    expect(isServiceablePin("521108")).toBe(true); // Krishna district
+    expect(isServiceablePin("500001")).toBe(false); // Hyderabad
+    const r = addressSchema.safeParse({ ...addr, pincode: "560001" }); // Bengaluru
+    expect(r.success).toBe(false);
+    if (!r.success) expect(firstError(r.error)).toMatch(/only deliver/);
+  });
+});
+
+describe("listing reports", () => {
+  const listingId = "b00c0000-0000-4000-8000-000000000001";
+  it("needs a known reason and keeps notes short", () => {
+    expect(reportSchema.parse({ listingId, reason: "condition", note: "  " }).note).toBeNull();
+    expect(reportSchema.safeParse({ listingId, reason: "spam" }).success).toBe(false);
+    expect(reportSchema.safeParse({ listingId: "nope", reason: "other" }).success).toBe(false);
+    expect(reportSchema.safeParse({ listingId, reason: "other", note: "x".repeat(501) }).success).toBe(false);
   });
 });
 
