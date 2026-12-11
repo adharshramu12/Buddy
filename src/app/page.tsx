@@ -188,7 +188,7 @@ export default async function Home() {
           <div className="relative max-w-xl">
             <h2 className="display text-[clamp(2.6rem,6vw,5rem)]">Your shelf is worth something.</h2>
             <p className="mt-6 max-w-md text-[1.05rem] leading-relaxed text-ink/75">
-              That semester&rsquo;s textbooks. The thriller you finished in a night. List them in a few minutes. We handle collection, checks and delivery.
+              The thriller you finished in a night. The picture books your child has outgrown. Last year&rsquo;s textbooks. List them in a few minutes. We handle collection, checks and delivery.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <Link href="/sell" className="inline-flex h-12 items-center gap-2 rounded-full bg-[#fffef9] px-6 text-[0.92rem] font-medium text-ink hover:bg-white">

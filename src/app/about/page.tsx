@@ -3,12 +3,13 @@ import { Reveal } from "@/components/Reveal";
 import { BeeIllustration } from "@/components/Logo";
 import { ButtonLink } from "@/components/ui";
 import { FounderPortrait } from "@/components/founder/FounderPortrait";
-import { FOUNDER } from "@/lib/founder";
+import { FOUNDER, MISSION } from "@/lib/founder";
+import { getListings } from "@/lib/data";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Our story",
-  description: `Why ${FOUNDER.name} started Book Bee: verified second-hand books in ${FOUNDER.city}, at fair prices, delivered to your door.`,
+  description: `Book Bee is a startup founded by ${FOUNDER.name} in ${FOUNDER.city}: buy, rent and sell verified pre-loved books of every kind, fairly priced and delivered to your door.`,
   alternates: { canonical: "/about" },
 };
 
@@ -21,12 +22,17 @@ const PROMISES: [string, string][] = [
 ];
 
 const FOR_WHO: [string, string][] = [
-  ["Students", "Semester textbooks, exam guides and reference books for a fraction of the cover price, and a way to pass them on afterwards."],
-  ["Young professionals", "The books everyone is talking about, rented for a fortnight or bought to keep, without paying new-book prices."],
-  ["Every shelf in the city", "Finished books earn their owners a little money and find a second reader, instead of gathering dust."],
+  ["Readers of every genre", "Thrillers, romance, fantasy, literary fiction, poetry. Rent the book everyone is talking about for a fortnight, or buy it to keep, without paying new-book prices."],
+  ["Curious minds", "Biographies, history, business, self-help and science: the non-fiction that changes how you think, at a price that lets you read more of it."],
+  ["Parents and young readers", "Children outgrow books faster than shoes. Pass the old favourites on and find the next ones, checked and clean."],
+  ["Students and learners", "Textbooks, exam guides and reference books for a fraction of the cover price, and an easy way to sell them on when the course is done."],
+  ["Anyone with a full shelf", "Every book you’ve finished can earn you money and find its next reader. We collect it from your door."],
 ];
 
-export default function About() {
+export default async function About() {
+  const books = await getListings({}, 5000).catch(() => []);
+  const shelves = new Set(books.map((b) => b.categoryGroup).filter(Boolean)).size;
+  const rentable = books.filter((b) => b.mode !== "buy").length;
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "AboutPage",
@@ -55,9 +61,9 @@ export default function About() {
               Books should keep <span className="italic text-honey-deep">moving.</span>
             </h1>
             <p className="mt-6 max-w-xl text-[1.1rem] lg:mt-[min(2rem,3vh)] leading-relaxed text-ink-soft">
-              Book Bee is one place to buy, rent and sell pre-loved books in {FOUNDER.city}: every copy checked by hand, fairly priced and carried
-              door to door. It was started by {FOUNDER.name} for students and young readers who were tired of paying full price for books they
-              only needed for a while.
+              Book Bee is a startup building a better way to pass books on. Fiction, non-fiction, children&rsquo;s books, textbooks and everything
+              in between: bought, rented and sold in one place, every copy checked by hand, fairly priced and carried door to door. Founded by{" "}
+              {FOUNDER.name} in {FOUNDER.city}.
             </p>
             <div className="mt-8 flex flex-wrap gap-3 lg:mt-[min(2.5rem,4vh)]">
               <ButtonLink href="/explore">Find a book</ButtonLink>
@@ -97,6 +103,35 @@ export default function About() {
         </div>
       </section>
 
+      {/* ------------------------------------------------ mission */}
+      <section aria-labelledby="mission-title" className="bg-ink py-24 text-paper md:py-32">
+        <div className="shell grid gap-14 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
+          <div>
+            <p className="eyebrow mb-5 !text-honey">Our mission</p>
+            <h2 id="mission-title" className="display text-[clamp(2.6rem,6vw,5.2rem)]">
+              {MISSION.statement[0]} <span className="italic text-honey">{MISSION.statement[1]}</span>
+            </h2>
+            <p className="mt-8 max-w-xl text-[1.1rem] leading-relaxed text-paper/75">{MISSION.how}</p>
+            <p className="mt-3 max-w-xl text-[1.1rem] leading-relaxed text-paper/75">{MISSION.where}</p>
+          </div>
+          <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-[1.75rem] border border-dashed border-honey/40 bg-honey/20">
+            {[
+              [books.length, "verified books live"],
+              [shelves, "shelves, from fiction to education"],
+              [rentable, "books you can rent today"],
+            ].map(([n, label]) => (
+              <div key={label} className="bg-ink px-4 py-7 sm:px-6">
+                <dt className="sr-only">{label}</dt>
+                <dd>
+                  <span className="display block text-[clamp(2.2rem,4vw,3.4rem)] text-honey tabular-nums">{n}</span>
+                  <span className="mt-2 block text-sm leading-snug text-paper/70">{label}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
       {/* ------------------------------------------------ promises */}
       <section className="gingham-mint py-24 md:py-32">
         <div className="shell">
@@ -119,7 +154,7 @@ export default function About() {
         <div className="grid gap-14 md:grid-cols-[0.8fr_1.2fr]">
           <div>
             <p className="eyebrow mb-4">Who it&rsquo;s for</p>
-            <h2 className="display text-[clamp(2.2rem,4.6vw,3.8rem)]">Readers who&rsquo;d rather not pay full price.</h2>
+            <h2 className="display text-[clamp(2.2rem,4.6vw,3.8rem)]">For everyone who reads.</h2>
           </div>
           <Reveal className="divide-y divide-line border-y border-line">
             {FOR_WHO.map(([t, d]) => (
