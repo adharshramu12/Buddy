@@ -3,7 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import type { CartKind, ListingMode } from "@/lib/types";
+import { log } from "@/lib/log";
+import {
+  addressSchema,
+  cartLinesSchema,
+  firstError,
+  listingSchema,
+  onboardingSchema,
+  placeOrderSchema,
+  profileSchema,
+  resubmitSchema,
+  returnSchema,
+  reviewSchema,
+  uuid,
+  type ListingInput,
+} from "@/lib/validation";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
@@ -17,37 +31,42 @@ async function authed() {
   return { supabase, user: data.user, error: null } as const;
 }
 
-const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
+/**
+ * Turn a database error into something safe to show. Business-rule errors raised by our
+ * own functions (P0001 / P0429) carry readable messages; anything else is logged and
+ * replaced with a generic message so internals never leak to the browser.
+ */
+function dbError(action: string, e: { code?: string; message: string }): { ok: false; error: string } {
+  if (e.code === "P0001" || e.code === "P0429") return { ok: false, error: e.message };
+  if (e.code === "23505") return { ok: false, error: "That already exists." };
+  log.error("db_error", { action, code: e.code, message: e.message });
+  return { ok: false, error: "Something went wrong on our side. Please try again." };
+}
 
 /* -------------------------------------------------------------- checkout */
 
-export async function quoteOrder(lines: { listingId: string; kind: CartKind }[]) {
+export async function quoteOrder(lines: unknown) {
   const supabase = await createClient();
-  if (!supabase) return null;
-  const { data } = await supabase.rpc("quote_order", {
-    p_lines: lines.filter((l) => isUuid(l.listingId)).map((l) => ({ listing_id: l.listingId, kind: l.kind })),
-  });
+  const parsed = cartLinesSchema.safeParse(lines);
+  if (!supabase || !parsed.success) return null;
+  const { data } = await supabase.rpc("quote_order", { p_lines: parsed.data.map((l) => ({ listing_id: l.listingId, kind: l.kind })) });
   return data?.[0] ?? null;
 }
 
-export async function placeOrder(input: {
-  lines: { listingId: string; kind: CartKind }[];
-  addressId: string;
-  method: "upi" | "card" | "netbanking" | "cod";
-}): Promise<Result<string>> {
-  const { supabase, error } = await authed();
+export async function placeOrder(input: unknown): Promise<Result<string>> {
+  const { supabase, user, error } = await authed();
   if (!supabase || error) return { ok: false, error: error! };
-  if (!isUuid(input.addressId)) return { ok: false, error: "Choose a delivery address." };
-  if (!["upi", "card", "netbanking", "cod"].includes(input.method)) return { ok: false, error: "Choose a payment method." };
-  const lines = input.lines.filter((l) => isUuid(l.listingId) && (l.kind === "buy" || l.kind === "rent"));
-  if (!lines.length) return { ok: false, error: "Your bag is empty." };
+  const parsed = placeOrderSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const { lines, addressId, method } = parsed.data;
 
-  const { data, error: rpcError } = await supabase.rpc("place_order", {
+  const { data, error: e } = await supabase.rpc("place_order", {
     p_lines: lines.map((l) => ({ listing_id: l.listingId, kind: l.kind })),
-    p_address: input.addressId,
-    p_method: input.method,
+    p_address: addressId,
+    p_method: method,
   });
-  if (rpcError) return { ok: false, error: rpcError.message };
+  if (e) return dbError("place_order", e);
+  log.info("order_placed", { order: data, user: user!.id, items: lines.length, method });
   revalidatePath("/library");
   revalidatePath("/explore");
   return { ok: true, data: data as string };
@@ -56,24 +75,24 @@ export async function placeOrder(input: {
 export async function addAddress(_: unknown, form: FormData): Promise<Result<string>> {
   const { supabase, user, error } = await authed();
   if (!supabase || !user) return { ok: false, error: error! };
-  const get = (k: string) => form.get(k)?.toString().trim() ?? "";
-  const row = {
-    user_id: user.id,
-    label: get("label") || "Home",
-    recipient: get("recipient"),
-    phone: get("phone"),
-    line1: get("line1"),
-    line2: get("line2") || null,
-    landmark: get("landmark") || null,
-    city: get("city") || "Vijayawada",
-    pincode: get("pincode"),
+  const parsed = addressSchema.safeParse({
+    label: form.get("label")?.toString() ?? "",
+    recipient: form.get("recipient")?.toString() ?? "",
+    phone: form.get("phone")?.toString() ?? "",
+    line1: form.get("line1")?.toString() ?? "",
+    line2: form.get("line2")?.toString() ?? "",
+    landmark: form.get("landmark")?.toString() ?? "",
+    city: form.get("city")?.toString() ?? "",
+    pincode: form.get("pincode")?.toString() ?? "",
     is_default: form.get("is_default") === "on",
-  };
-  if (!row.recipient || !row.line1) return { ok: false, error: "Name and address line are required." };
-  if (!/^[6-9]\d{9}$/.test(row.phone.replace(/\D/g, "").slice(-10))) return { ok: false, error: "Enter a 10-digit Indian mobile number." };
-  if (!/^[1-9]\d{5}$/.test(row.pincode)) return { ok: false, error: "Enter a valid 6-digit PIN code." };
-  const { data, error: e } = await supabase.from("addresses").insert(row).select("id").single();
-  if (e) return { ok: false, error: e.message };
+  });
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const { data, error: e } = await supabase
+    .from("addresses")
+    .insert({ ...parsed.data, user_id: user.id })
+    .select("id")
+    .single();
+  if (e) return dbError("add_address", e);
   revalidatePath("/checkout");
   revalidatePath("/profile");
   return { ok: true, data: data.id };
@@ -81,90 +100,69 @@ export async function addAddress(_: unknown, form: FormData): Promise<Result<str
 
 export async function deleteAddress(id: string) {
   const { supabase } = await authed();
-  if (!supabase || !isUuid(id)) return;
+  if (!supabase || !uuid.safeParse(id).success) return;
   await supabase.from("addresses").delete().eq("id", id);
   revalidatePath("/profile");
 }
 
 /* -------------------------------------------------------------- selling */
 
-export interface ListingInput {
-  title: string;
-  author: string;
-  isbn: string;
-  category: string;
-  description: string;
-  mode: ListingMode;
-  price: number | null;
-  rentalFee: number | null;
-  rentalDays: number | null;
-  deposit: number | null;
-  condition: number;
-  conditionNotes: string;
-  photos: string[];
-}
-
-function validateListing(i: ListingInput): string | null {
-  if (!i.title.trim() || i.title.length > 300) return "Add the book's title.";
-  if (!i.author.trim() || i.author.length > 200) return "Add the author.";
-  if (i.isbn && !/^[0-9Xx-]{10,17}$/.test(i.isbn.trim())) return "That ISBN doesn't look right. Use 10 or 13 digits.";
-  if (!i.category) return "Choose a category.";
-  if (!(i.condition >= 1 && i.condition <= 10)) return "Rate the condition from 1 to 10.";
-  if (i.mode !== "rent" && !(Number(i.price) > 0)) return "Set a selling price.";
-  if (i.mode !== "buy") {
-    if (!(Number(i.rentalFee) > 0)) return "Set a rental fee.";
-    if (!(Number(i.rentalDays) >= 3)) return "Rental duration should be at least 3 days.";
-    if (!(Number(i.deposit) >= 0) || i.deposit === null) return "Set a refundable deposit.";
-  }
-  if (!i.photos.length) return "Add at least one photo.";
-  return null;
-}
+export type { ListingInput };
 
 export async function submitListing(input: ListingInput): Promise<Result<string>> {
-  const { supabase, error } = await authed();
+  const { supabase, user, error } = await authed();
   if (!supabase || error) return { ok: false, error: error! };
-  const invalid = validateListing(input);
-  if (invalid) return { ok: false, error: invalid };
+  const parsed = listingSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const i = parsed.data;
+  // Photos must live in this seller's own folder of our bucket — never arbitrary URLs.
+  const own = `/storage/v1/object/public/listing-photos/${user!.id}/`;
+  if (!i.photos.every((p) => p.includes(own))) return { ok: false, error: "Please upload the photos again." };
+
   const { data, error: e } = await supabase.rpc("submit_listing", {
-    p_title: input.title,
-    p_author: input.author,
-    p_isbn: input.isbn,
-    p_category: input.category,
-    p_description: input.description,
-    p_mode: input.mode,
-    p_price: input.price,
-    p_rental_fee: input.rentalFee,
-    p_rental_days: input.rentalDays,
-    p_deposit: input.deposit,
-    p_condition: input.condition,
-    p_condition_notes: input.conditionNotes,
-    p_photos: input.photos,
+    p_title: i.title,
+    p_author: i.author,
+    p_isbn: i.isbn,
+    p_category: i.category,
+    p_description: i.description,
+    p_mode: i.mode,
+    p_price: i.mode === "rent" ? null : i.price,
+    p_rental_fee: i.mode === "buy" ? null : i.rentalFee,
+    p_rental_days: i.mode === "buy" ? null : i.rentalDays,
+    p_deposit: i.mode === "buy" ? null : i.deposit,
+    p_condition: i.condition,
+    p_condition_notes: i.conditionNotes,
+    p_photos: i.photos,
   });
-  if (e) return { ok: false, error: e.message };
+  if (e) return dbError("submit_listing", e);
+  log.info("listing_submitted", { listing: data, user: user!.id });
   revalidatePath("/sell/listings");
   return { ok: true, data: data as string };
 }
 
 /** Edit a rejected listing's terms and send it back to the verification queue. */
-export async function resubmitListing(id: string, input: Pick<ListingInput, "mode" | "price" | "rentalFee" | "rentalDays" | "deposit" | "condition" | "conditionNotes">): Promise<Result> {
+export async function resubmitListing(id: string, input: unknown): Promise<Result> {
   const { supabase, error } = await authed();
   if (!supabase || error) return { ok: false, error: error! };
-  if (!isUuid(id)) return { ok: false, error: "Unknown listing." };
+  if (!uuid.safeParse(id).success) return { ok: false, error: "Unknown listing." };
+  const parsed = resubmitSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const i = parsed.data;
   const { error: e1 } = await supabase
     .from("listings")
     .update({
-      mode: input.mode,
-      price: input.mode === "rent" ? null : input.price,
-      rental_fee: input.mode === "buy" ? null : input.rentalFee,
-      rental_days: input.mode === "buy" ? null : input.rentalDays,
-      deposit: input.mode === "buy" ? null : input.deposit,
-      seller_condition: input.condition,
-      condition_notes: input.conditionNotes,
+      mode: i.mode,
+      price: i.mode === "rent" ? null : i.price,
+      rental_fee: i.mode === "buy" ? null : i.rentalFee,
+      rental_days: i.mode === "buy" ? null : i.rentalDays,
+      deposit: i.mode === "buy" ? null : i.deposit,
+      seller_condition: i.condition,
+      condition_notes: i.conditionNotes,
     })
     .eq("id", id);
-  if (e1) return { ok: false, error: e1.message };
+  if (e1) return dbError("resubmit_update", e1);
   const { error: e2 } = await supabase.rpc("resubmit_listing", { p_listing: id });
-  if (e2) return { ok: false, error: e2.message };
+  if (e2) return dbError("resubmit_listing", e2);
   revalidatePath("/sell/listings");
   return { ok: true };
 }
@@ -173,9 +171,9 @@ export async function resubmitListing(id: string, input: Pick<ListingInput, "mod
 export async function cancelOrder(orderId: string): Promise<Result> {
   const { supabase, error } = await authed();
   if (!supabase || error) return { ok: false, error: error! };
-  if (!isUuid(orderId)) return { ok: false, error: "Unknown order." };
+  if (!uuid.safeParse(orderId).success) return { ok: false, error: "Unknown order." };
   const { error: e } = await supabase.rpc("cancel_order", { p_order: orderId, p_reason: "Cancelled by you" });
-  if (e) return { ok: false, error: e.message };
+  if (e) return dbError("cancel_order", e);
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/library");
   revalidatePath("/explore");
@@ -187,24 +185,30 @@ export async function cancelOrder(orderId: string): Promise<Result> {
 export async function requestReturn(rentalId: string, slot: string): Promise<Result> {
   const { supabase, error } = await authed();
   if (!supabase || error) return { ok: false, error: error! };
-  const { error: e } = await supabase.rpc("request_return", { p_rental: rentalId, p_slot: slot.slice(0, 80) });
-  if (e) return { ok: false, error: e.message };
+  const parsed = returnSchema.safeParse({ rentalId, slot });
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const { error: e } = await supabase.rpc("request_return", { p_rental: parsed.data.rentalId, p_slot: parsed.data.slot });
+  if (e) return dbError("request_return", e);
   revalidatePath("/library");
   return { ok: true };
 }
 
-export async function addReview(input: { orderItemId: string; sellerId: string; rating: number; body: string }): Promise<Result> {
+export async function addReview(input: unknown): Promise<Result> {
   const { supabase, user, error } = await authed();
   if (!supabase || !user) return { ok: false, error: error! };
-  if (!(input.rating >= 1 && input.rating <= 10)) return { ok: false, error: "Pick a rating from 1 to 10." };
+  const parsed = reviewSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const r = parsed.data;
   const { error: e } = await supabase.from("reviews").insert({
-    order_item_id: input.orderItemId,
-    seller_id: input.sellerId,
+    order_item_id: r.orderItemId,
+    seller_id: r.sellerId,
     reviewer_id: user.id,
-    rating: Math.round(input.rating),
-    body: input.body.slice(0, 1500),
+    rating: r.rating,
+    body: r.body,
   });
-  if (e) return { ok: false, error: e.code === "23505" ? "You've already reviewed this one." : "Reviews open once the order is delivered." };
+  if (e?.code === "23505") return { ok: false, error: "You've already reviewed this one." };
+  if (e?.code === "42501") return { ok: false, error: "Reviews open once the order is delivered." };
+  if (e) return dbError("add_review", e);
   revalidatePath("/library");
   return { ok: true };
 }
@@ -214,38 +218,39 @@ export async function addReview(input: { orderItemId: string; sellerId: string; 
 export async function updateProfile(_: unknown, form: FormData): Promise<Result> {
   const { supabase, user, error } = await authed();
   if (!supabase || !user) return { ok: false, error: error! };
-  const { error: e } = await supabase
-    .from("profiles")
-    .update({
-      display_name: form.get("display_name")?.toString().trim().slice(0, 80) || null,
-      phone: form.get("phone")?.toString().trim().slice(0, 20) || null,
-      city: form.get("city")?.toString().trim().slice(0, 80) || null,
-    })
-    .eq("id", user.id);
-  if (e) return { ok: false, error: e.message };
+  const parsed = profileSchema.safeParse({
+    display_name: form.get("display_name")?.toString(),
+    phone: form.get("phone")?.toString(),
+    city: form.get("city")?.toString(),
+  });
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const { error: e } = await supabase.from("profiles").update(parsed.data).eq("id", user.id);
+  if (e) return dbError("update_profile", e);
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 /** Saves the welcome-screen answers and marks the account as onboarded (or just skips). */
-export async function completeOnboarding(input: { name: string; phone: string; area: string; interests: string[]; skip?: boolean }): Promise<Result> {
+export async function completeOnboarding(input: unknown): Promise<Result> {
   const { supabase, user, error } = await authed();
   if (!supabase || !user) return { ok: false, error: error! };
-  const phone = input.phone.replace(/\D/g, "").slice(-10);
-  if (!input.skip) {
-    if (!input.name.trim()) return { ok: false, error: "What should we call you?" };
-    if (phone && !/^[6-9]\d{9}$/.test(phone)) return { ok: false, error: "Enter a 10-digit mobile number, or leave it blank." };
+  const parsed = onboardingSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const i = parsed.data;
+  if (!i.skip) {
+    if (!i.name) return { ok: false, error: "What should we call you?" };
+    if (i.phone && !/^[6-9]\d{9}$/.test(i.phone)) return { ok: false, error: "Enter a 10-digit mobile number, or leave it blank." };
   }
   const patch: Record<string, unknown> = { onboarded_at: new Date().toISOString() };
-  if (!input.skip) {
-    patch.display_name = input.name.trim().slice(0, 80);
-    patch.phone = phone || null;
-    patch.area = input.area.slice(0, 80) || null;
-    patch.city = input.area ? `${input.area}, Vijayawada` : "Vijayawada";
-    patch.interests = input.interests.slice(0, 20).map((s) => s.slice(0, 40));
+  if (!i.skip) {
+    patch.display_name = i.name;
+    patch.phone = i.phone || null;
+    patch.area = i.area || null;
+    patch.city = i.area ? `${i.area}, Vijayawada` : "Vijayawada";
+    patch.interests = i.interests;
   }
   const { error: e } = await supabase.from("profiles").update(patch).eq("id", user.id);
-  if (e) return { ok: false, error: e.message };
+  if (e) return dbError("onboarding", e);
   revalidatePath("/", "layout");
   return { ok: true };
 }

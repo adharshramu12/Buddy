@@ -4,6 +4,22 @@ A managed marketplace for pre-loved books in Vijayawada. Readers can **buy**, **
 
 **Stack:** Next.js 16 (App Router) · Supabase (Postgres, Auth, Storage, RLS) · Three.js · GSAP + ScrollTrigger · Lenis · Tailwind v4 · Zustand
 
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md): how the pieces fit, where each rule is enforced
+- [Security](docs/SECURITY.md): controls in place and the pre-launch checklist
+- [Runbook](docs/RUNBOOK.md): health checks, logs, common fixes, releasing
+- [Deploying](DEPLOY.md): Vercel and Render
+
+## Quality
+
+```bash
+npm run check       # lint + types + unit tests
+npm run test:e2e    # browser tests (desktop + mobile) against a production build
+```
+
+CI runs both on every push and pull request.
+
 ## Run it
 
 ```bash

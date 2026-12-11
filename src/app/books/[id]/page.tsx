@@ -11,7 +11,40 @@ import { fmtDate } from "@/lib/pricing";
 
 export async function generateMetadata({ params }: PageProps<"/books/[id]">): Promise<Metadata> {
   const l = await getListing((await params).id);
-  return { title: l ? `${l.title} by ${l.author}` : "Book" };
+  if (!l) return { title: "Book" };
+  const price = l.mode === "rent" ? `Rent for ₹${l.rentalFee}` : `₹${l.price}`;
+  const description = `${l.title} by ${l.author}. Pre-loved, verified ${l.verifiedCondition ?? "—"}/10 by Book Bee. ${price}. Delivered in Vijayawada.`;
+  return {
+    title: `${l.title} by ${l.author}`,
+    description,
+    alternates: { canonical: `/books/${l.id}` },
+    openGraph: { title: `${l.title} — ${price} on Book Bee`, description, type: "website", images: l.photos[0] ? [l.photos[0]] : undefined },
+  };
+}
+
+/** schema.org Book + Offer so search engines can show price and availability. */
+function BookJsonLd({ l }: { l: NonNullable<Awaited<ReturnType<typeof getListing>>> }) {
+  const offers = [
+    l.mode !== "rent" && l.price !== null
+      ? { "@type": "Offer", price: l.price, priceCurrency: "INR", itemCondition: "https://schema.org/UsedCondition", availability: l.status === "available" ? "https://schema.org/InStock" : "https://schema.org/OutOfStock" }
+      : null,
+    l.mode !== "buy" && l.rentalFee !== null
+      ? { "@type": "Offer", name: `Rent for ${l.rentalDays} days`, price: l.rentalFee, priceCurrency: "INR", businessFunction: "http://purl.org/goodrelations/v1#LeaseOut", itemCondition: "https://schema.org/UsedCondition" }
+      : null,
+  ].filter(Boolean);
+  const data = {
+    "@context": "https://schema.org",
+    "@type": ["Book", "Product"],
+    name: l.title,
+    author: { "@type": "Person", name: l.author },
+    ...(l.isbn ? { isbn: l.isbn } : {}),
+    genre: l.categoryName,
+    description: l.description || undefined,
+    image: l.photos[0] || undefined,
+    offers,
+  };
+  // JSON.stringify output is safe in a script tag once "<" is escaped.
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }
 
 export default async function BookPage({ params }: PageProps<"/books/[id]">) {
@@ -24,6 +57,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
 
   return (
     <>
+      <BookJsonLd l={l} />
       <div className="shell pt-24 md:pt-28">
         <nav className="mb-8 text-sm text-mute">
           <Link href="/explore" className="hover:text-ink">

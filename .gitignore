@@ -47,3 +47,9 @@ supabase/.temp
 
 # local editor/agent config
 .claude/
+
+# test output
+/test-results/
+/playwright-report/
+/blob-report/
+/coverage/

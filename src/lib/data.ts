@@ -131,12 +131,18 @@ export async function getListings(f: ListingFilters = {}, limit = 60): Promise<L
   }
 
   let query = supabase.from("listing_cards").select("*").eq("status", "available").limit(limit);
+  let scores: Map<string, number> | null = null;
   if (f.q) {
     const q = f.q.replace(/[,()%*\\]/g, " ").trim();
     if (q) {
       const like = `%${q}%`;
+      // Typo-tolerant matches on title/author/ISBN (pg_trgm), plus exact-ish matches on shelf and seller names.
+      const { data: fuzzy, error: fuzzyErr } = await supabase.rpc("search_listings", { p_query: q, p_limit: 300 });
+      const ids = fuzzyErr ? [] : ((fuzzy ?? []) as { listing_id: string; score: number }[]);
+      if (!fuzzyErr) scores = new Map(ids.map((r) => [r.listing_id, Number(r.score)]));
+      const idClause = ids.length ? `,id.in.(${ids.map((r) => r.listing_id).join(",")})` : "";
       query = query.or(
-        `title.ilike.${like},author.ilike.${like},isbn.ilike.${like},category_name.ilike.${like},category_group.ilike.${like},seller_name.ilike.${like}`,
+        `title.ilike.${like},author.ilike.${like},isbn.ilike.${like},category_name.ilike.${like},category_group.ilike.${like},seller_name.ilike.${like}${idClause}`,
       );
     }
   }
@@ -161,7 +167,10 @@ export async function getListings(f: ListingFilters = {}, limit = 60): Promise<L
   }
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return (data ?? []).map(rowToListing);
+  const out = (data ?? []).map(rowToListing);
+  // For a plain search, best matches first.
+  if (scores && (!f.sort || f.sort === "new")) out.sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
+  return out;
 }
 
 function sortListings(list: Listing[], sort: ListingFilters["sort"]) {

@@ -9,6 +9,7 @@ import { SmoothScroll } from "@/components/SmoothScroll";
 import { HideOnAdmin } from "@/components/HideOnAdmin";
 import { OnboardingGate } from "@/components/OnboardingGate";
 import { getSessionUser } from "@/lib/supabase/server";
+import { SITE_TAGLINE, SITE_URL } from "@/lib/site";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
 const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["latin"], display: "swap", style: ["normal", "italic"] });
@@ -18,6 +19,11 @@ export const metadata: Metadata = {
   description:
     "A managed marketplace for second-hand books in Vijayawada. Every listing verified by hand, every delivery handled by Book Bee. Buy, rent with a refundable deposit, or sell the books on your shelf.",
   applicationName: "Book Bee",
+  metadataBase: new URL(SITE_URL),
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", siteName: "Book Bee", locale: "en_IN", title: "Book Bee — Buy, rent and sell pre-loved books", description: SITE_TAGLINE },
+  twitter: { card: "summary_large_image" },
+  keywords: ["second hand books Vijayawada", "rent books", "sell old books", "used textbooks", "book rental India", "Book Bee"],
   appleWebApp: { capable: true, title: "Book Bee", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };

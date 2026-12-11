@@ -170,7 +170,11 @@ export function CheckoutForm({ addresses, settings }: { addresses: AddressRow[];
           <Button className="mt-6 w-full" disabled={pending || !addressId} onClick={submit}>
             {pending ? "Placing order…" : method === "cod" ? "Place order" : "Pay and place order"}
           </Button>
-          <p className="mt-3 text-center text-xs text-mute">Final amounts are recalculated by Book Bee when you place the order.</p>
+          <p className="mt-3 text-center text-xs leading-relaxed text-mute">
+            Final amounts are recalculated by Book Bee when you place the order. By placing it you agree to our{" "}
+            <a href="/legal/terms" target="_blank" className="underline underline-offset-2">Terms</a> and{" "}
+            <a href="/legal/refunds" target="_blank" className="underline underline-offset-2">Refunds &amp; rentals policy</a>.
+          </p>
         </Summary>
       </div>
     </div>
