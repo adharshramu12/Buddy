@@ -69,7 +69,7 @@ async function catalogVersion() {
  * Never use for per-user data. Any write that changes the shop calls bustCatalog().
  */
 export async function cached<T>(key: string, ttl: number, load: () => Promise<T>, shouldStore: (v: T) => boolean = () => true): Promise<T> {
-  if (!redis) return load();
+  if (!redis) return memoryCached(key, ttl, load, shouldStore);
   let k = "";
   try {
     k = `bb:c:${await catalogVersion()}:${key}`;
@@ -84,8 +84,30 @@ export async function cached<T>(key: string, ttl: number, load: () => Promise<T>
   return value;
 }
 
+// In-process fallback when Upstash isn't configured: same semantics, per server instance.
+// Also de-duplicates concurrent loads of the same key (one database trip for a burst of visitors).
+const memory = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
+const MEMORY_MAX = 500;
+
+async function memoryCached<T>(key: string, ttl: number, load: () => Promise<T>, shouldStore: (v: T) => boolean): Promise<T> {
+  const hit = memory.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl * 1000) return hit.value as Promise<T>;
+  const value = load();
+  memory.set(key, { at: Date.now(), ttl, value });
+  if (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value!);
+  try {
+    const v = await value;
+    if (!shouldStore(v)) memory.delete(key);
+    return v;
+  } catch (e) {
+    memory.delete(key);
+    throw e;
+  }
+}
+
 /** Invalidate every cached catalogue read at once (versioned keys simply expire). */
 export async function bustCatalog() {
+  memory.clear();
   versionMemo = null;
   if (redis) await redis.incr(VERSION_KEY).catch(() => {});
 }

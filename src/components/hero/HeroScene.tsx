@@ -344,7 +344,8 @@ function Scene({ books, progress }: Props) {
     let raf = 0;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: phone ? "low-power" : "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 2));
+    let pixelRatio = Math.min(window.devicePixelRatio, phone ? 1.25 : 1.5);
+    renderer.setPixelRatio(pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -363,7 +364,7 @@ function Scene({ books, progress }: Props) {
     const key = new THREE.DirectionalLight("#fff0c8", 2.6);
     key.position.set(-5, 8, 7);
     key.castShadow = true;
-    key.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048);
+    key.shadow.mapSize.set(phone ? 512 : 1024, phone ? 512 : 1024);
     key.shadow.camera.left = -8;
     key.shadow.camera.right = 8;
     key.shadow.camera.top = 8;
@@ -506,14 +507,17 @@ function Scene({ books, progress }: Props) {
     const ndc = new THREE.Vector2(9, 9);
     const ray = new THREE.Raycaster();
     let hovered: Item | null = null;
+    let pointerMoved = false;
     const onMove = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ndc.copy(pointer);
+      pointerMoved = true;
     };
     const onLeave = () => {
       ndc.set(9, 9);
       pointer.set(0, 0);
+      pointerMoved = true;
     };
     const onClick = () => {
       if (hovered) router.push(`/books/${hovered.id}`);
@@ -527,13 +531,47 @@ function Scene({ books, progress }: Props) {
     const tmpQ1 = new THREE.Quaternion();
     const tmpQ2 = new THREE.Quaternion();
     const tmpE = new THREE.Euler();
+    // Reused every frame: no allocations in the render loop (avoids GC hitches while scrolling).
+    const tmpPos = new THREE.Vector3();
+    const perch = new THREE.Vector3();
+    const perchAhead = new THREE.Vector3();
+    const beeTarget = new THREE.Vector3();
+    const PERCH_OFFSET = new THREE.Vector3(0.3, 0, 0.6);
+    let meshes: THREE.Object3D[] = [];
+    // Frame pacing + adaptive quality.
+    const FRAME = 1000 / 60;
+    let lastFrame = 0;
+    let slowFrames = 0;
+    let sampled = 0;
+    let degraded = false;
     let visible = true;
     const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
     io.observe(el);
 
-    const loop = () => {
+    const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       if (!visible || document.hidden) return; // off-screen or background tab: no GPU work
+      // Cap at 60 fps: 120 Hz screens would otherwise render twice as much for no visible gain.
+      const dt = now - lastFrame;
+      if (dt < FRAME - 2) return;
+      lastFrame = now;
+      // If this device can't keep up (most of 90 frames > 24 ms), drop resolution and shadows once.
+      if (!degraded && items.length && dt < 200) {
+        sampled++;
+        if (dt > 24) slowFrames++;
+        if (sampled === 90) {
+          if (slowFrames > 45) {
+            degraded = true;
+            pixelRatio = 1;
+            renderer.setPixelRatio(1);
+            renderer.shadowMap.enabled = false;
+            floorMat.needsUpdate = true;
+            resize();
+          }
+          sampled = 0;
+          slowFrames = 0;
+        }
+      }
       const t = clock.getElapsedTime();
       const intro = reduced ? 1 : clamp01((t - 0.15) / 1.6);
       const p = reduced ? 0 : easeInOut(clamp01((progress.current - 0.12) / 0.5));
@@ -559,32 +597,40 @@ function Scene({ books, progress }: Props) {
       fly(ft + 0.05, beeAhead);
       const mid = items[Math.floor(items.length / 2)];
       if (mid) {
-        const perch = mid.shelf.p.clone();
+        perch.copy(mid.shelf.p);
         perch.y += mid.h / 2 + 0.09;
         perch.z += 0.04;
         beePos.lerp(perch, p);
-        beeAhead.lerp(perch.clone().add(new THREE.Vector3(0.3, 0, 0.6)), p);
+        beeAhead.lerp(perchAhead.copy(perch).add(PERCH_OFFSET), p);
       }
       bee.root.position.copy(beePos);
-      bee.root.lookAt(group.localToWorld(beeAhead.clone()));
+      bee.root.lookAt(group.localToWorld(beeTarget.copy(beeAhead)));
       bee.root.visible = items.length > 0 && intro > 0.6;
       const flap = Math.sin(t * (p > 0.95 ? 6 : 48)) * (p > 0.95 ? 0.25 : 0.9);
       bee.wingL.rotation.z = 0.5 + flap;
       bee.wingR.rotation.z = -0.5 - flap;
 
-      ray.setFromCamera(ndc, camera);
-      const hits = ray.intersectObjects(items.map((i) => i.mesh), false);
-      const hit = hits.length ? items.find((i) => i.mesh === hits[0].object) ?? null : null;
-      if (hit !== hovered) {
-        hovered = hit;
-        el.style.cursor = hit ? "pointer" : "";
+      // Hit-test only when the pointer moved (or books are still settling under it).
+      if (pointerMoved || hovered) {
+        pointerMoved = false;
+        if (meshes.length !== items.length) meshes = items.map((i) => i.mesh);
+        let hit: Item | null = null;
+        if (ndc.x <= 1) {
+          ray.setFromCamera(ndc, camera);
+          const hits = ray.intersectObjects(meshes, false);
+          hit = hits.length ? (items.find((i) => i.mesh === hits[0].object) ?? null) : null;
+        }
+        if (hit !== hovered) {
+          hovered = hit;
+          el.style.cursor = hit ? "pointer" : "";
+        }
       }
 
       items.forEach((it, i) => {
         const k = easeInOut(clamp01(intro * 1.3 - i * 0.05));
         it.lift += ((hovered === it ? 1 : 0) - it.lift) * 0.12;
 
-        const pos = it.scatter.p.clone().lerp(it.shelf.p, p);
+        const pos = tmpPos.copy(it.scatter.p).lerp(it.shelf.p, p);
         pos.y += Math.sin(t * 0.8 + it.phase) * 0.09 * float + (1 - k) * -2.4;
         pos.y += it.lift * (0.18 + p * 0.12);
         pos.z += it.lift * 0.35 * float;
@@ -603,7 +649,7 @@ function Scene({ books, progress }: Props) {
 
       renderer.render(scene, camera);
     };
-    loop();
+    raf = requestAnimationFrame(loop);
 
     return () => {
       disposed = true;

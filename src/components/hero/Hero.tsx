@@ -55,7 +55,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
         {/* butter wash + warm light pool + a whisper of honeycomb, as on the mood board */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-butter/70 via-paper to-paper" />
         <div className="honeycomb pointer-events-none absolute -left-10 top-0 h-[55vh] w-[40vw] [mask-image:radial-gradient(closest-side,black,transparent)]" />
-        <div className="pointer-events-none absolute right-[-10%] top-[8%] h-[80vh] w-[70vw] rounded-full bg-[#fff3c4] blur-[120px] max-md:left-[-20%] max-md:top-[-10%] max-md:w-[140vw]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_60%_at_72%_45%,#fff3c4_0%,rgba(255,243,196,0.55)_40%,transparent_75%)] max-lg:bg-[radial-gradient(ellipse_90%_45%_at_50%_20%,#fff3c4_0%,transparent_75%)]" />
 
         {/* below lg the scene gets its own box above the copy so they never collide */}
         <div className="absolute inset-x-0 top-14 h-[28%] max-h-[300px] lg:inset-0 lg:max-h-none lg:top-0 lg:h-auto">

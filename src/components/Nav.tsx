@@ -48,7 +48,7 @@ export function Nav({ userName, unread = 0, isStaff = false }: { userName: strin
     <header
       className={clsx(
         "fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)] transition-[background,border-color] duration-500",
-        scrolled || open ? "border-b border-line/70 bg-paper/75 backdrop-blur-xl backdrop-saturate-150" : "border-b border-transparent",
+        scrolled || open ? "border-b border-line/70 bg-paper/90 backdrop-blur-[8px]" : "border-b border-transparent",
       )}
     >
       <nav className="shell flex h-14 items-center justify-between gap-6 text-[0.84rem]">

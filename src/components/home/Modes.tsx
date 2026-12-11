@@ -77,7 +77,7 @@ export function Modes() {
             key={m.verb}
             data-mode
             style={{ top: `calc(5.5rem + ${i * 1.25}rem)` }}
-            className={`sticky origin-top overflow-hidden rounded-[2.25rem] p-2 ${m.bg} ${m.fg} shadow-[var(--shadow-lift)]`}
+            className={`sticky origin-top overflow-hidden rounded-[2.25rem] p-2 [transform:translateZ(0)] will-change-transform ${m.bg} ${m.fg} shadow-[var(--shadow-lift)]`}
           >
             <div className={`grid min-h-[60vh] gap-10 rounded-[1.9rem] border-[1.6px] border-dashed p-8 md:grid-cols-[1.1fr_1fr] md:p-12 ${m.verb === "Sell" ? "border-ink/25" : "border-honey/70"}`}>
               <div className="flex flex-col justify-between">

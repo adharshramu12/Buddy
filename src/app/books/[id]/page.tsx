@@ -52,13 +52,14 @@ function BookJsonLd({ l }: { l: NonNullable<Awaited<ReturnType<typeof getListing
 
 export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const { id } = await params;
-  const l = await getListing(id);
+  // All three in parallel; the catalogue list is the same cached read the home and explore pages use.
+  const [l, { user, supabase }, catalogue] = await Promise.all([getListing(id), getSessionUser(), getListings({}, 500)]);
   if (!l) notFound();
   after(() => recordView(l.id)); // trending signal, recorded after the response is sent
-  const { user, supabase } = await getSessionUser();
 
-  const related = (await getListings({ category: l.categorySlug }, 9)).filter((x) => x.id !== l.id).slice(0, 4);
-  const fallbackRelated = related.length ? related : (await getListings({ group: l.categoryGroup }, 9)).filter((x) => x.id !== l.id).slice(0, 4);
+  const others = catalogue.filter((x) => x.id !== l.id);
+  const sameShelf = others.filter((x) => x.categorySlug === l.categorySlug);
+  const fallbackRelated = (sameShelf.length ? sameShelf : others.filter((x) => x.categoryGroup === l.categoryGroup)).slice(0, 4);
 
   return (
     <>

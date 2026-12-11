@@ -1,6 +1,6 @@
 import "server-only";
 import seed from "@/data/seed.json";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { cached, trendingIds } from "@/lib/upstash";
 import type { Category, Listing, ListingFilters, ListingMode, ListingStatus, PlatformSettings, Review, Seller } from "./types";
@@ -244,11 +244,9 @@ async function loadSellerReviews(id: string): Promise<Review[]> {
 
 /** Signed-in reader's first name and chosen categories (from the welcome screen). Null if signed out. */
 export async function getReaderPrefs(): Promise<{ name: string | null; interests: string[] } | null> {
-  const supabase = await createClient();
-  if (!supabase) return null;
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return null;
-  const { data, error } = await supabase.from("profiles").select("display_name, interests").eq("id", auth.user.id).maybeSingle();
+  const { supabase, user } = await getSessionUser();
+  if (!supabase || !user) return null;
+  const { data, error } = await supabase.from("profiles").select("display_name, interests").eq("id", user.id).maybeSingle();
   if (error || !data) return null; // interests column arrives with the onboarding migration
   return { name: data.display_name?.split(" ")[0] ?? null, interests: (data.interests as string[]) ?? [] };
 }

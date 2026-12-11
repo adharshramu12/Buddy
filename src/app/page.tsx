@@ -6,7 +6,7 @@ import { BookCard } from "@/components/BookCard";
 import { Reveal } from "@/components/Reveal";
 import { ArrowIcon } from "@/components/Icons";
 import { BeeIllustration } from "@/components/Logo";
-import { getFeatured, getGroupCounts, getListings, getReaderPrefs, getTrending } from "@/lib/data";
+import { getListings, getReaderPrefs, getTrending } from "@/lib/data";
 
 const VERIFY = [
   ["You submit", "Photos, title, the condition you think it's in, and your price."],
@@ -18,11 +18,15 @@ const VERIFY = [
 const GROUPS = ["Fiction", "Non-Fiction", "Romance", "Horror", "Education"];
 
 export default async function Home() {
-  const [featured, all, counts] = await Promise.all([getFeatured(8), getListings({}, 200), getGroupCounts()]);
-  const heroBooks = (featured.length >= 9 ? featured : [...featured, ...all.filter((l) => !featured.includes(l))]).slice(0, 9);
+  // One catalogue query (cached) feeds every section; personal bits load alongside it.
+  const [all, me, trending] = await Promise.all([getListings({}, 500), getReaderPrefs(), getTrending(4)]);
+  const featuredAll = all.filter((l) => l.featured);
+  const featured = (featuredAll.length ? featuredAll : all).slice(0, 8);
+  const counts = new Map<string, number>();
+  for (const l of all) counts.set(l.categoryGroup, (counts.get(l.categoryGroup) ?? 0) + 1);
+  const heroBooks = [...featured, ...all.filter((l) => !featured.includes(l))].slice(0, 9);
   const rentExample = all.find((l) => l.mode !== "buy" && l.rentalFee && l.deposit) ?? null;
   const cheapest = all.length ? Math.min(...all.map((l) => l.price ?? Infinity).filter(Number.isFinite)) : 0;
-  const [me, trending] = await Promise.all([getReaderPrefs(), getTrending(4)]);
   const picks = me?.interests.length ? all.filter((l) => me.interests.includes(l.categorySlug)).slice(0, 8) : [];
 
   return (

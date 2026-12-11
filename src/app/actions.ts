@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { bustCatalog, cached, clientIp, rateLimit } from "@/lib/upstash";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
 import {
   addressSchema,
@@ -26,11 +26,10 @@ type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string
 const NOT_CONNECTED = "Book Bee's database isn't connected yet. Add your Supabase keys to .env.local.";
 
 async function authed() {
-  const supabase = await createClient();
+  const { supabase, user } = await getSessionUser();
   if (!supabase) return { supabase: null, user: null, error: NOT_CONNECTED } as const;
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return { supabase, user: null, error: "Please sign in first." } as const;
-  return { supabase, user: data.user, error: null } as const;
+  if (!user) return { supabase, user: null, error: "Please sign in first." } as const;
+  return { supabase, user, error: null } as const;
 }
 
 /**
