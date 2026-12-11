@@ -44,3 +44,15 @@ test("the Bee button stays out of checkout and sign-in", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByRole("button", { name: /chat with bee/i })).toHaveCount(0);
 });
+test("our story page introduces the founder", async ({ page }) => {
+  await page.goto("/about");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Books should keep");
+  await expect(page.getByRole("img", { name: "Keerthana, founder of Book Bee" })).toBeVisible();
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
+});
+
+test("home page links to the founder's story", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /read our story/i }).click();
+  await expect(page).toHaveURL(/\/about$/);
+});

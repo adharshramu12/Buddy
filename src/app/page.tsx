@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Hero } from "@/components/hero/Hero";
 import { Modes } from "@/components/home/Modes";
 import { DepositReceipt } from "@/components/home/DepositReceipt";
+import { FounderNote } from "@/components/home/FounderNote";
 import { BookCard } from "@/components/BookCard";
 import { Reveal } from "@/components/Reveal";
 import { ArrowIcon } from "@/components/Icons";
@@ -163,6 +164,9 @@ export default async function Home() {
           </ul>
         </Reveal>
       </section>
+
+      {/* --------------------------------------------------- founder */}
+      <FounderNote />
 
       {/* --------------------------------------------------- sell CTA */}
       <section className="shell">

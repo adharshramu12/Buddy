@@ -36,7 +36,7 @@ const COLS = [
   { title: "Read", links: [["Explore", "/explore"], ["Rent a book", "/explore?mode=rent"], ["Textbooks", "/explore?group=Education"], ["New arrivals", "/explore?sort=new"]] },
   { title: "Sell", links: [["Sell a book", "/sell"], ["My listings", "/sell/listings"], ["Earnings", "/sell/earnings"], ["How verification works", "/how-it-works#verify"]] },
   { title: "Account", links: [["Dashboard", "/dashboard"], ["Library", "/library"], ["Orders", "/profile#orders"], ["Profile", "/profile"]] },
-  { title: "Help", links: [["Help & requests", "/support"], ["How it works", "/how-it-works"], ["Refunds & rentals", "/legal/refunds"], ["Contact us", "/contact"], ["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]] },
+  { title: "Help", links: [["Our story", "/about"], ["Help & requests", "/support"], ["How it works", "/how-it-works"], ["Refunds & rentals", "/legal/refunds"], ["Contact us", "/contact"], ["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]] },
 ] as const;
 
 export function Footer() {

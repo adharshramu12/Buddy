@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
  * Every key page must fit the screen without sideways scrolling and show its heading.
  */
 
-const PAGES = ["/", "/explore", "/explore?mode=rent", "/books/b00c0000-0000-4000-8000-000000000003", "/cart", "/login", "/sell", "/how-it-works", "/legal/terms"];
+const PAGES = ["/", "/explore", "/explore?mode=rent", "/books/b00c0000-0000-4000-8000-000000000003", "/cart", "/login", "/sell", "/how-it-works", "/about", "/legal/terms"];
 
 for (const path of PAGES) {
   test(`fits the screen: ${path}`, async ({ page }) => {
