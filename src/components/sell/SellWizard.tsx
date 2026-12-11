@@ -15,6 +15,7 @@ import { Button } from "../ui";
 import { ConditionPicker, PricingFields, pricingToNumbers, type PricingValue } from "./fields";
 import { PhotoSlots, isUploading, uploadedPhotos, type SlotPhotos } from "./PhotoSlots";
 import { ConditionChecklist, checklistComplete, type ChecklistValue } from "./ConditionChecklist";
+import { usePriceSignals } from "./usePriceSignals";
 
 gsap.registerPlugin(useGSAP);
 
@@ -42,7 +43,7 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
   const [condition, setCondition] = useState(8);
   const [notes, setNotes] = useState("");
   const [report, setReport] = useState<ChecklistValue>({});
-  const [p, setP] = useState<PricingValue>({ mode: "both", price: "", rentalFee: "", rentalDays: "14", deposit: "" });
+  const [p, setP] = useState<PricingValue>({ mode: "both", price: "", rentalFee: "", rentalDays: "14", deposit: "", originalPrice: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const panel = useRef<HTMLDivElement>(null);
@@ -51,6 +52,7 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
     gsap.fromTo(panel.current, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "expo.out" });
   }, [step]);
 
+  const signals = usePriceSignals({ isbn: d.isbn, title: d.title, author: d.author, category: d.category }, step >= 3);
   const ready = uploadedPhotos(photos);
   const uploading = isUploading(photos);
   const cover = photos.front?.preview;
@@ -72,7 +74,9 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
     }
     if (step === 3) {
       const n = pricingToNumbers(p);
+      if (!(n.originalPrice! >= 10)) return "Enter the cover price (MRP) printed on the book.";
       if (p.mode !== "rent" && !(n.price! > 0)) return "Set a selling price.";
+      if (p.mode !== "rent" && n.price! > n.originalPrice!) return "A used copy can't cost more than its cover price.";
       if (p.mode !== "buy" && (!(n.rentalFee! > 0) || !(n.rentalDays! >= 3) || n.deposit === null)) return "Fill in the rental fee, duration (3+ days) and deposit.";
     }
     return null;
@@ -225,9 +229,19 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
         {step === 3 && (
           <section>
             <h2 className="display text-3xl">Set your terms.</h2>
-            <p className="mt-2 text-ink-soft">We&rsquo;ll flag the price during verification if it seems unfair to readers.</p>
+            <p className="mt-2 text-ink-soft">
+              Start from the price guide: it reads the cover price, your condition rating and how much readers want this book right now. You can still set
+              your own numbers; verification checks they&rsquo;re fair.
+            </p>
             <div className="mt-8">
-              <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={commission} rentalCommission={rentalCommission} />
+              <PricingFields
+                v={p}
+                set={(patch) => setP({ ...p, ...patch })}
+                commission={commission}
+                rentalCommission={rentalCommission}
+                condition={condition}
+                signals={signals}
+              />
             </div>
           </section>
         )}
@@ -244,6 +258,7 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
                 <Row k="Your condition" v={`${condition}/10`} />
                 <Row k="Photos" v={`${ready.length} of ${PHOTO_SLOTS.length}`} />
                 <Row k="Pages" v={report.pages_complete ? "All present" : "Not confirmed"} />
+                {n.originalPrice !== null && <Row k="Cover price" v={inr(n.originalPrice)} />}
                 {n.price !== null && <Row k="Selling price" v={inr(n.price)} />}
                 {n.rentalFee !== null && <Row k="Rental" v={`${inr(n.rentalFee)} for ${n.rentalDays} days`} />}
                 {n.deposit !== null && <Row k="Refundable deposit" v={inr(n.deposit)} />}

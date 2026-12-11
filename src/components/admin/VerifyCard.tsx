@@ -9,6 +9,14 @@ import { fmtDate, inr } from "@/lib/pricing";
 import { Cover } from "../Cover";
 import { Button } from "../ui";
 import { PHOTO_SLOTS } from "@/lib/validation";
+import { DEMAND_LABEL, depositVerdict, feeVerdict, priceGuide, priceVerdict, type PriceSignals, type Verdict } from "@/lib/price-guide";
+
+const VERDICT: Record<Verdict, { text: string; cls: string }> = {
+  fair: { text: "Fair", cls: "bg-moss/10 text-moss" },
+  low: { text: "Low", cls: "bg-cream text-ink-soft" },
+  high: { text: "Too high", cls: "bg-rust/10 text-rust" },
+  over_cover: { text: "Above cover price", cls: "bg-rust/15 text-rust" },
+};
 
 export interface Evidence {
   photos: { slot: string | null; src: string }[];
@@ -35,11 +43,19 @@ function declaration(r: Evidence["report"]): { label: string; bad: boolean }[] {
   ];
 }
 
-export function VerifyCard({ l, evidence, commission }: { l: Listing; evidence: Evidence; commission: number }) {
+export function VerifyCard({ l, evidence, commission, signals }: { l: Listing; evidence: Evidence; commission: number; signals: PriceSignals }) {
   const [condition, setCondition] = useState<number>(l.sellerCondition);
+  // The guide follows the condition the verifier sets, not the seller's own rating.
+  const guide = priceGuide({ originalPrice: l.originalPrice, condition, rentalDays: l.rentalDays, signals });
+  const checks = [
+    l.price !== null && { label: "Price", v: priceVerdict(l.price, guide), guide: guide && `${inr(guide.buy.low)}–${inr(guide.buy.high)}` },
+    l.rentalFee !== null && { label: "Rental fee", v: feeVerdict(l.rentalFee, guide), guide: guide && `about ${inr(guide.rent.fee)}` },
+    l.deposit !== null && { label: "Deposit", v: depositVerdict(l.deposit, guide), guide: guide && `about ${inr(guide.rent.deposit)}` },
+  ].filter(Boolean) as { label: string; v: Verdict | null; guide: string | null }[];
+  const tooHigh = checks.some((c) => c.v === "high" || c.v === "over_cover");
   const [photosMatch, setPhotosMatch] = useState(false);
   const [inspected, setInspected] = useState(false);
-  const [priceFair, setPriceFair] = useState(true);
+  const [priceFair, setPriceFair] = useState(!tooHigh);
   const [notes, setNotes] = useState("");
   const [pending, start] = useTransition();
   const [done, setDone] = useState<null | "approved" | "rejected">(null);
@@ -121,6 +137,41 @@ export function VerifyCard({ l, evidence, commission }: { l: Listing; evidence: 
             </div>
           )}
         </dl>
+        <div className="mt-3 rounded-xl border border-dashed border-honey/70 bg-butter/30 p-3 text-sm">
+          {guide ? (
+            <>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium">Price check at {condition}/10</span>
+                <span className="text-xs text-mute">cover price {inr(guide.originalPrice)} · {DEMAND_LABEL[guide.demand].toLowerCase()}</span>
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                {checks.map((c) => (
+                  <li key={c.label} className={clsx("rounded-full px-2.5 py-1", c.v ? VERDICT[c.v].cls : "bg-cream text-ink-soft")}>
+                    {c.label}: {c.v ? VERDICT[c.v].text : "n/a"}
+                    {c.guide && <span className="opacity-70"> · guide {c.guide}</span>}
+                  </li>
+                ))}
+              </ul>
+              {tooHigh && (
+                <button
+                  type="button"
+                  className="mt-2 text-xs underline underline-offset-4"
+                  onClick={() => {
+                    const parts = [
+                      l.price !== null && `selling price to about ${inr(guide.buy.suggested)}`,
+                      l.rentalFee !== null && `rental fee to about ${inr(guide.rent.fee)}`,
+                    ].filter(Boolean);
+                    setNotes((n) => (n ? n + " " : "") + `The price is above Book Bee's guide for a ${condition}/10 copy. Please lower the ${parts.join(" and ")}.`);
+                  }}
+                >
+                  Add the guide price to the note for the seller
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="text-xs text-mute">No cover price on this listing, so there&rsquo;s no automatic price check. Compare it with the book&rsquo;s MRP yourself.</p>
+          )}
+        </div>
         {declaration(evidence.report).length > 0 && (
           <ul className="mt-4 flex flex-wrap gap-1.5 text-xs">
             {declaration(evidence.report).map((d) => (

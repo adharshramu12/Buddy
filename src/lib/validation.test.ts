@@ -30,6 +30,7 @@ const base = {
   conditionNotes: "",
   conditionReport: report,
   photos,
+  originalPrice: 499,
 };
 
 describe("listingSchema", () => {
@@ -41,6 +42,15 @@ describe("listingSchema", () => {
     const r = listingSchema.safeParse({ ...base, mode: "rent", price: null });
     expect(r.success).toBe(false);
     if (!r.success) expect(firstError(r.error)).toMatch(/rental fee/i);
+  });
+
+  it("needs the cover price, and no used copy can cost more than it", () => {
+    const missing = listingSchema.safeParse({ ...base, originalPrice: null });
+    expect(missing.success).toBe(false);
+    if (!missing.success) expect(firstError(missing.error)).toMatch(/cover price/i);
+    const over = listingSchema.safeParse({ ...base, price: 600 });
+    expect(over.success).toBe(false);
+    if (!over.success) expect(firstError(over.error)).toMatch(/more than its cover price/i);
   });
 
   it("rejects rentals shorter than 3 days", () => {

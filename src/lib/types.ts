@@ -45,6 +45,7 @@ export interface Listing {
   rentalFee: number | null; // non-refundable
   rentalDays: number | null;
   deposit: number | null; // refundable, never revenue
+  originalPrice: number | null; // cover price (MRP), when the seller gave it
   sellerCondition: number; // 1–10, seller's claim
   verifiedCondition: number | null; // 1–10, Book Bee's assessment
   conditionNotes: string;

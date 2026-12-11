@@ -5,6 +5,7 @@ import { resubmitListing } from "@/app/actions";
 import type { Listing } from "@/lib/types";
 import { Button } from "../ui";
 import { ConditionPicker, PricingFields, pricingToNumbers, type PricingValue } from "./fields";
+import { usePriceSignals } from "./usePriceSignals";
 
 export function ResubmitForm({ l, commission }: { l: Listing; commission: number }) {
   const [open, setOpen] = useState(false);
@@ -14,11 +15,13 @@ export function ResubmitForm({ l, commission }: { l: Listing; commission: number
     rentalFee: l.rentalFee?.toString() ?? "",
     rentalDays: l.rentalDays?.toString() ?? "14",
     deposit: l.deposit?.toString() ?? "",
+    originalPrice: l.originalPrice?.toString() ?? "",
   });
   const [condition, setCondition] = useState(l.sellerCondition);
   const [notes, setNotes] = useState(l.conditionNotes);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const signals = usePriceSignals({ isbn: l.isbn, title: l.title, author: l.author, category: l.categorySlug, exclude: l.id }, open);
 
   if (!open)
     return (
@@ -29,7 +32,7 @@ export function ResubmitForm({ l, commission }: { l: Listing; commission: number
 
   return (
     <div className="mt-4 space-y-6 rounded-3xl border border-line bg-paper p-5">
-      <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={commission} />
+      <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={commission} condition={condition} signals={signals} coverRequired={false} />
       <div>
         <span className="label">Condition</span>
         <ConditionPicker value={condition} onChange={setCondition} />

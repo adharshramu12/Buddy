@@ -146,7 +146,7 @@ export async function submitListing(input: ListingInput): Promise<Result<string>
   // that every file exists, belongs to this seller and isn't reused from another listing.
   if (!i.photos.every((p) => p.path.startsWith(`${user!.id}/`))) return { ok: false, error: "Please upload the photos again." };
 
-  const { data, error: e } = await supabase.rpc("submit_listing_v2", {
+  const args = {
     p_title: i.title,
     p_author: i.author,
     p_isbn: i.isbn,
@@ -161,7 +161,10 @@ export async function submitListing(input: ListingInput): Promise<Result<string>
     p_condition_notes: i.conditionNotes,
     p_condition_report: i.conditionReport,
     p_photos: i.photos,
-  });
+  };
+  // v3 also stores the cover price. Until migration 1000 is run, fall back to v2.
+  let { data, error: e } = await supabase.rpc("submit_listing_v3", { ...args, p_original_price: i.originalPrice });
+  if (e?.code === "PGRST202") ({ data, error: e } = await supabase.rpc("submit_listing_v2", args));
   if (e) return dbError("submit_listing", e);
   log.info("listing_submitted", { listing: data, user: user!.id });
   revalidatePath("/sell/listings");
@@ -177,7 +180,7 @@ export async function resubmitListing(id: string, input: unknown): Promise<Resul
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
   const i = parsed.data;
   // Clients can't write the listings table directly: the database function checks ownership and status.
-  const { error: e2 } = await supabase.rpc("resubmit_listing_v2", {
+  const args = {
     p_listing: id,
     p_mode: i.mode,
     p_price: i.mode === "rent" ? null : i.price,
@@ -187,7 +190,9 @@ export async function resubmitListing(id: string, input: unknown): Promise<Resul
     p_condition: i.condition,
     p_condition_notes: i.conditionNotes,
     p_condition_report: i.conditionReport ?? null,
-  });
+  };
+  let { error: e2 } = await supabase.rpc("resubmit_listing_v3", { ...args, p_original_price: i.originalPrice });
+  if (e2?.code === "PGRST202") ({ error: e2 } = await supabase.rpc("resubmit_listing_v2", args));
   if (e2) return dbError("resubmit_listing", e2);
   revalidatePath("/sell/listings");
   return { ok: true };

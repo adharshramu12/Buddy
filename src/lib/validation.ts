@@ -59,9 +59,27 @@ const terms = {
   deposit: z.coerce.number().int().min(0, "Deposit can't be negative.").max(100000).nullable(),
   condition: z.coerce.number().int().min(1, "Rate the condition from 1 to 10.").max(10, "Rate the condition from 1 to 10."),
   conditionNotes: text(400).default(""),
+  /** Cover price (MRP) printed on the book: the anchor for the price guide. */
+  originalPrice: z.coerce
+    .number()
+    .int("Use whole rupees.")
+    .min(10, "That cover price looks too low.")
+    .max(100000, "That's more than we allow.")
+    .nullable()
+    .default(null),
 };
 
-function termsComplete(v: { mode: string; price: number | null; rentalFee: number | null; rentalDays: number | null; deposit: number | null }, ctx: z.RefinementCtx) {
+function termsComplete(
+  v: { mode: string; price: number | null; rentalFee: number | null; rentalDays: number | null; deposit: number | null; originalPrice?: number | null },
+  ctx: z.RefinementCtx,
+) {
+  const cover = v.originalPrice ?? null;
+  if (cover !== null && v.mode !== "rent" && v.price !== null && v.price > cover) {
+    ctx.addIssue({ code: "custom", message: `A used copy can't cost more than its cover price (₹${cover}).`, path: ["price"] });
+  }
+  if (cover !== null && v.mode !== "buy" && v.rentalFee !== null && v.rentalFee > cover) {
+    ctx.addIssue({ code: "custom", message: "The rental fee can't be more than the cover price.", path: ["rentalFee"] });
+  }
   if (v.mode !== "rent" && v.price === null) ctx.addIssue({ code: "custom", message: "Set a selling price.", path: ["price"] });
   if (v.mode !== "buy") {
     if (v.rentalFee === null) ctx.addIssue({ code: "custom", message: "Set a rental fee.", path: ["rentalFee"] });
@@ -91,7 +109,10 @@ export const listingSchema = z
       .length(PHOTO_SLOTS.length, `Add all ${PHOTO_SLOTS.length} photos of the book.`)
       .refine((ps) => new Set(ps.map((p) => p.slot)).size === ps.length, "Each photo spot needs its own photo."),
   })
-  .superRefine(termsComplete);
+  .superRefine((v, ctx) => {
+    if (v.originalPrice === null) ctx.addIssue({ code: "custom", message: "Enter the cover price (MRP) printed on the book.", path: ["originalPrice"] });
+    termsComplete(v, ctx);
+  });
 export type ListingInput = z.input<typeof listingSchema>;
 
 /** Book Bee's own stock, bought offline and inspected in hand by staff. */

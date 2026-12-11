@@ -10,8 +10,9 @@ import { Button } from "../ui";
 import { ConditionPicker, PricingFields, pricingToNumbers, type PricingValue } from "../sell/fields";
 import { PhotoSlots, isUploading, uploadedPhotos, type SlotPhotos } from "../sell/PhotoSlots";
 import { ConditionChecklist, checklistComplete, type ChecklistValue } from "../sell/ConditionChecklist";
+import { usePriceSignals } from "../sell/usePriceSignals";
 
-const EMPTY_PRICING: PricingValue = { mode: "buy", price: "", rentalFee: "", rentalDays: "14", deposit: "" };
+const EMPTY_PRICING: PricingValue = { mode: "buy", price: "", rentalFee: "", rentalDays: "14", deposit: "", originalPrice: "" };
 
 /** Staff form for books Book Bee bought offline. They're inspected in hand, so they publish immediately. */
 export function HouseStockForm({ categories }: { categories: Category[] }) {
@@ -27,6 +28,7 @@ export function HouseStockForm({ categories }: { categories: Category[] }) {
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const signals = usePriceSignals({ isbn: d.isbn, title: d.title, author: d.author, category: d.category });
   const groups = [...new Set(categories.map((c) => c.group))];
   const ready = uploadedPhotos(photos);
 
@@ -147,7 +149,7 @@ export function HouseStockForm({ categories }: { categories: Category[] }) {
       <section className="rounded-2xl border border-line bg-[#fffef9] p-5">
         <h2 className="text-lg font-semibold">Price</h2>
         <div className="mt-4">
-          <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={0} />
+          <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={0} condition={condition} signals={signals} coverRequired={false} />
         </div>
       </section>
 

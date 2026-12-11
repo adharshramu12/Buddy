@@ -131,7 +131,7 @@ export async function addHouseStock(input: HouseStockInput): Promise<{ ok: true;
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
   const i = parsed.data;
   if (!i.photos.every((p) => p.path.startsWith(`${user.id}/`))) return { ok: false, error: "Please upload the photos again." };
-  const { data, error } = await supabase.rpc("add_house_stock", {
+  const args = {
     p_title: i.title,
     p_author: i.author,
     p_isbn: i.isbn,
@@ -149,7 +149,9 @@ export async function addHouseStock(input: HouseStockInput): Promise<{ ok: true;
     p_cost: i.cost,
     p_acquired_from: i.acquiredFrom,
     p_notes: i.notes,
-  });
+  };
+  let { data, error } = await supabase.rpc("add_house_stock_v2", { ...args, p_original_price: i.originalPrice });
+  if (error?.code === "PGRST202") ({ data, error } = await supabase.rpc("add_house_stock", args));
   const r = await done(error);
   return r.ok ? { ok: true, id: data as string } : r;
 }

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { CartKind, Listing } from "@/lib/types";
 import { useCart } from "@/lib/cart";
 import { dueDate, fmtDate, inr } from "@/lib/pricing";
+import { savingVsCover } from "@/lib/price-guide";
 import { Button } from "../ui";
 import { CheckIcon } from "../Icons";
 
@@ -87,8 +88,19 @@ export function PurchasePanel({ l, signedIn = true }: { l: Listing; signedIn?: b
 
         {kind === "buy" ? (
           <div>
-            <p className="display text-5xl">{inr(l.price)}</p>
-            <p className="mt-2 text-sm text-ink-soft">Yours to keep. Delivered by Book Bee.</p>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <p className="display text-5xl">{inr(l.price)}</p>
+              {savingVsCover(l.price, l.originalPrice) && (
+                <p className="text-sm">
+                  <span className="text-mute line-through">{inr(l.originalPrice)}</span>{" "}
+                  <span className="rounded-full bg-mint px-2 py-0.5 text-xs font-semibold text-moss">Save {savingVsCover(l.price, l.originalPrice)}%</span>
+                </p>
+              )}
+            </div>
+            <p className="mt-2 text-sm text-ink-soft">
+              Yours to keep. Delivered by Book Bee.
+              {l.originalPrice ? " Price checked against the cover price and verified condition." : ""}
+            </p>
           </div>
         ) : (
           <div>
