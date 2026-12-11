@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { bustCatalog, cached, clientIp, rateLimit } from "@/lib/upstash";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
+import { ticketAlert } from "@/lib/telegram";
 import { SERVICE_AREA, isServiceablePin } from "@/lib/site";
 import { getListings } from "@/lib/data";
 import type { Listing } from "@/lib/types";
@@ -21,6 +22,8 @@ import {
   returnSchema,
   reportSchema,
   reviewSchema,
+  ticketReplySchema,
+  ticketSchema,
   uuid,
   type ListingInput,
 } from "@/lib/validation";
@@ -409,4 +412,64 @@ export async function signOut() {
   await supabase?.auth.signOut();
   revalidatePath("/", "layout");
   redirect("/");
+}
+
+/* -------------------------------------------------------------- support desk */
+
+/** A reader opens a help request (complaint, return, refund, delivery problem…). The team gets a Telegram alert. */
+export async function createTicket(input: unknown): Promise<Result<string>> {
+  const { supabase, user, error } = await authed();
+  if (!supabase || !user) return { ok: false, error: error! };
+  const parsed = ticketSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const slow = await throttle(user.id);
+  if (slow) return slow;
+  const t = parsed.data;
+  const { data, error: e } = await supabase.rpc("create_support_ticket", {
+    p_category: t.category,
+    p_subject: t.subject,
+    p_description: t.description,
+    p_order: t.orderId ?? null,
+    p_listing: null,
+    p_phone: t.phone || null,
+    p_priority: ["not_as_described", "payment", "refund"].includes(t.category) ? "high" : "normal",
+    p_source: t.orderId ? "order" : "web",
+    p_conversation: null,
+    p_token: null,
+  });
+  if (e?.code === "PGRST202" || e?.code === "42883") return { ok: false, error: "Help requests aren't switched on yet. Please use the Contact page." };
+  if (e) return dbError("create_ticket", e);
+  const created = data as { code: string };
+
+  const [{ data: profile }, order] = await Promise.all([
+    supabase.from("profiles").select("display_name, phone").eq("id", user.id).maybeSingle(),
+    t.orderId ? supabase.from("orders").select("code").eq("id", t.orderId).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  await ticketAlert({
+    code: created.code,
+    category: t.category,
+    priority: ["not_as_described", "payment", "refund"].includes(t.category) ? "high" : "normal",
+    source: t.orderId ? "order" : "web",
+    subject: t.subject,
+    description: t.description,
+    name: profile?.display_name ?? null,
+    phone: t.phone || profile?.phone || null,
+    email: user.email ?? null,
+    orderCode: (order.data as { code: string } | null)?.code ?? null,
+    signedIn: true,
+  });
+  log.info("ticket_created", { code: created.code, category: t.category });
+  revalidatePath("/support");
+  return { ok: true, data: created.code };
+}
+
+export async function replyToTicket(input: unknown): Promise<Result> {
+  const { supabase, user, error } = await authed();
+  if (!supabase || !user) return { ok: false, error: error! };
+  const parsed = ticketReplySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const { error: e } = await supabase.rpc("reply_to_ticket", { p_ticket: parsed.data.ticketId, p_body: parsed.data.body, p_internal: false });
+  if (e) return dbError("reply_ticket", e);
+  revalidatePath("/support", "layout");
+  return { ok: true };
 }

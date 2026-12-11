@@ -107,7 +107,7 @@ export function Nav({ userName, unread = 0, isStaff = false }: { userName: strin
             )}
           </Link>
           <Link
-            href={userName ? "/profile" : "/login"}
+            href={userName ? "/dashboard" : "/login"}
             aria-label={userName ? "Your account" : "Sign in"}
             className="hidden h-9 items-center gap-2 rounded-full pl-2 pr-3 text-ink-soft hover:bg-ink/5 hover:text-ink sm:flex"
           >
@@ -138,7 +138,7 @@ export function Nav({ userName, unread = 0, isStaff = false }: { userName: strin
 
       {open && (
         <ul className="shell flex flex-col pb-6 md:hidden">
-          {[...LINKS, { href: userName ? "/profile" : "/login", label: userName ? "Account" : "Sign in" }, ...(isStaff ? [{ href: "/admin", label: "Admin dashboard" }] : [])].map((l) => (
+          {[...LINKS, ...(userName ? [{ href: "/dashboard", label: "Dashboard" }, { href: "/support", label: "Help" }] : []), { href: userName ? "/profile" : "/login", label: userName ? "Account" : "Sign in" }, ...(isStaff ? [{ href: "/admin", label: "Admin dashboard" }] : [])].map((l) => (
             <li key={l.href}>
               <Link href={l.href} className="display block border-b border-line py-4 text-2xl">
                 {l.label}

@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_KEY, SUPABASE_URL, isSupabaseConfigured } from "@/lib/supabase/env";
 import { clientIp, rateLimit } from "@/lib/upstash";
 
-const PROTECTED = ["/checkout", "/sell/new", "/sell/listings", "/sell/earnings", "/library", "/profile", "/orders"];
+const PROTECTED = ["/checkout", "/sell/new", "/sell/listings", "/sell/earnings", "/library", "/profile", "/orders", "/support", "/dashboard"];
 
 /** Planned downtime switch: set MAINTENANCE_MODE=on. Staff, sign-in and health checks keep working. */
 const MAINTENANCE = process.env.MAINTENANCE_MODE === "on";

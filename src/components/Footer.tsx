@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { BeeIllustration, Logo } from "./Logo";
 
+/** The studio that built the site. Set NEXT_PUBLIC_BUILT_BY_URL to link it. */
+const BUILT_BY_URL = process.env.NEXT_PUBLIC_BUILT_BY_URL || null;
+
 const COLS = [
   { title: "Read", links: [["Explore", "/explore"], ["Rent a book", "/explore?mode=rent"], ["Textbooks", "/explore?group=Education"], ["New arrivals", "/explore?sort=new"]] },
   { title: "Sell", links: [["Sell a book", "/sell"], ["My listings", "/sell/listings"], ["Earnings", "/sell/earnings"], ["How verification works", "/how-it-works#verify"]] },
-  { title: "Account", links: [["Library", "/library"], ["Orders", "/profile#orders"], ["Profile", "/profile"]] },
-  { title: "Help", links: [["How it works", "/how-it-works"], ["Refunds & rentals", "/legal/refunds"], ["Contact us", "/contact"], ["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]] },
+  { title: "Account", links: [["Dashboard", "/dashboard"], ["Library", "/library"], ["Orders", "/profile#orders"], ["Profile", "/profile"]] },
+  { title: "Help", links: [["Help & requests", "/support"], ["How it works", "/how-it-works"], ["Refunds & rentals", "/legal/refunds"], ["Contact us", "/contact"], ["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]] },
 ] as const;
 
 export function Footer() {
@@ -36,7 +39,16 @@ export function Footer() {
       </div>
       <div className="shell flex flex-col justify-between gap-2 border-t border-dashed border-honey/60 py-6 text-xs text-mute sm:flex-row">
         <span>© {new Date().getFullYear()} Book Bee. Every book deserves another reader.</span>
-        <span>Made in Vijayawada</span>
+        <span>
+          Made in Vijayawada · Site by{" "}
+          {BUILT_BY_URL ? (
+            <a href={BUILT_BY_URL} target="_blank" rel="noopener" className="underline decoration-honey/70 underline-offset-2 hover:text-ink">
+              Arva Talks
+            </a>
+          ) : (
+            "Arva Talks"
+          )}
+        </span>
       </div>
     </footer>
   );

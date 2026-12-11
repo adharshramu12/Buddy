@@ -66,3 +66,13 @@ Last reviewed: 11 December 2026. Ordered by risk to users and the business.
 
 - **Unit (Vitest):** pricing, validation (including delivery area and reports), cover styles, cache and rate limits.
 - **Browser (Playwright):** shopping flows on desktop and phone; saved books, reports, health and crash reporting; device matrix (watch, landscape phone, tablet, 4K).
+
+## Support, assistant and analytics (added 11 Dec 2026)
+| # | Limitation | Status |
+|---|---|---|
+| 20 | Migration `20261211000800_support_and_assistant.sql` is not run yet. Until it is, Bee says "being set up", and `/support`, `/admin/support` and `/admin/analytics` show a notice. | Waiting on you |
+| 21 | No AI or Telegram keys are configured. Bee answers only after at least one of `NVIDIA_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` is set, and alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. See docs/SUPPORT_AND_ASSISTANT.md. | Waiting on you |
+| 22 | Bee's replies arrive whole, not word by word. That keeps provider fallback and tool calls reliable. | By design |
+| 23 | Customers can't attach photos to help requests; they describe them, and the team calls back. | Open |
+| 24 | Purchase returns are handled as help requests (category "return" / "not as described"). There is no automated purchase-refund flow until payments are integrated. | Open |
+| 25 | The provider cool-down is per server instance, so after a cold start one request may wait on a provider that is down before falling back. | Accepted |

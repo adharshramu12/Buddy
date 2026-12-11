@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PHOTO_SLOTS, addressSchema, cartLinesSchema, firstError, houseStockSchema, listingSchema, placeOrderSchema, reportSchema, reviewSchema } from "./validation";
+import { PHOTO_SLOTS, addressSchema, cartLinesSchema, firstError, houseStockSchema, listingSchema, placeOrderSchema, reportSchema, reviewSchema, ticketReplySchema, ticketSchema } from "./validation";
 import { isServiceablePin } from "./site";
 
 const uid = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
@@ -141,4 +141,17 @@ describe("orders and reviews", () => {
     expect(reviewSchema.safeParse({ ...r, rating: 0 }).success).toBe(false);
     expect(reviewSchema.safeParse({ ...r, rating: 10 }).success).toBe(true);
   });
+});
+
+describe("support tickets", () => {
+  const ok = { category: "not_as_described", subject: "Pages missing", description: "Pages 40 to 60 are missing from the copy." };
+  it("accepts a complete request and normalises the phone", () => {
+    const r = ticketSchema.safeParse({ ...ok, phone: "+91 98765 43210" });
+    expect(r.success && r.data.phone).toBe("9876543210");
+  });
+  it("allows no phone", () => expect(ticketSchema.safeParse({ ...ok, phone: "" }).success).toBe(true));
+  it("rejects an invalid phone", () => expect(ticketSchema.safeParse({ ...ok, phone: "12345" }).success).toBe(false));
+  it("rejects unknown categories", () => expect(ticketSchema.safeParse({ ...ok, category: "hack" }).success).toBe(false));
+  it("needs a real description", () => expect(ticketSchema.safeParse({ ...ok, description: "bad" }).success).toBe(false));
+  it("caps reply length", () => expect(ticketReplySchema.safeParse({ ticketId: "8f1c2a3b-1d2e-4f50-9a6b-7c8d9e0f1a2b", body: "x".repeat(4001) }).success).toBe(false));
 });

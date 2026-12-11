@@ -153,3 +153,43 @@ export async function addHouseStock(input: HouseStockInput): Promise<{ ok: true;
   const r = await done(error);
   return r.ok ? { ok: true, id: data as string } : r;
 }
+/* ------------------------------------------------------------------ support desk */
+
+export async function staffReplyTicket(input: { ticketId: string; body: string; internal?: boolean }): Promise<Result> {
+  const { supabase } = await requireStaff();
+  if (!isUuid(input.ticketId)) return { ok: false, error: "Unknown request." };
+  const body = input.body?.trim().slice(0, 4000);
+  if (!body) return { ok: false, error: "Write a message first." };
+  const { error } = await supabase.rpc("reply_to_ticket", { p_ticket: input.ticketId, p_body: body, p_internal: !!input.internal });
+  revalidatePath("/admin/support", "layout");
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+const TICKET_STATUS = ["open", "in_progress", "waiting_customer", "resolved", "closed"];
+const TICKET_PRIORITY = ["low", "normal", "high", "urgent"];
+
+export async function updateTicket(input: {
+  ticketId: string;
+  status?: string;
+  priority?: string;
+  assign?: "me" | "none";
+  resolution?: string;
+}): Promise<Result> {
+  const { supabase, user } = await requireStaff();
+  if (!isUuid(input.ticketId)) return { ok: false, error: "Unknown request." };
+  if (input.status && !TICKET_STATUS.includes(input.status)) return { ok: false, error: "Unknown status." };
+  if (input.priority && !TICKET_PRIORITY.includes(input.priority)) return { ok: false, error: "Unknown priority." };
+  if (input.status && ["resolved", "closed"].includes(input.status) && !input.resolution?.trim()) {
+    return { ok: false, error: "Add a short resolution note before resolving." };
+  }
+  const { error } = await supabase.rpc("update_ticket", {
+    p_ticket: input.ticketId,
+    p_status: input.status ?? null,
+    p_priority: input.priority ?? null,
+    p_assign: input.assign === "me" ? user.id : null,
+    p_resolution: input.resolution?.trim().slice(0, 2000) || null,
+    p_unassign: input.assign === "none",
+  });
+  revalidatePath("/admin", "layout");
+  return error ? { ok: false, error: error.message } : { ok: true };
+}

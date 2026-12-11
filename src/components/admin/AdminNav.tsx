@@ -6,6 +6,8 @@ import clsx from "clsx";
 
 const ITEMS = [
   { href: "/admin", label: "Overview", key: null },
+  { href: "/admin/analytics", label: "Analytics", key: null },
+  { href: "/admin/support", label: "Support", key: "support" },
   { href: "/admin/verification", label: "Verification", key: "verification" },
   { href: "/admin/orders", label: "Orders", key: "orders" },
   { href: "/admin/rentals", label: "Rentals & returns", key: "rentals" },
@@ -18,7 +20,7 @@ const ITEMS = [
   { href: "/admin/settings", label: "Settings", key: null },
 ] as const;
 
-export function AdminNav({ counts }: { counts: Record<"verification" | "orders" | "rentals" | "payouts" | "reports", number> }) {
+export function AdminNav({ counts }: { counts: Record<"verification" | "orders" | "rentals" | "payouts" | "reports" | "support", number> }) {
   const path = usePathname();
   return (
     <nav aria-label="Admin">

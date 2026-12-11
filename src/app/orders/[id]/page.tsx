@@ -140,6 +140,15 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             Go to your library
           </ButtonLink>
           {(order.status === "confirmed" || order.status === "pending_payment") && <CancelOrderButton orderId={order.id} />}
+          <Link
+            href={`/support?order=${order.id}${order.status === "delivered" ? "&category=not_as_described" : ""}`}
+            className="block rounded-2xl border border-dashed border-honey-deep/60 bg-butter/40 px-5 py-4 text-sm hover:bg-butter"
+          >
+            <span className="font-medium">Problem with this order?</span>
+            <span className="block text-ink-soft">
+              {order.status === "delivered" ? "Wrong or damaged book? Tell us within 48 hours of delivery." : "Get help from the Book Bee team →"}
+            </span>
+          </Link>
         </aside>
       </div>
     </>

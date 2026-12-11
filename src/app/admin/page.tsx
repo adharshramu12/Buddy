@@ -26,7 +26,7 @@ export default async function AdminOverview() {
   const { supabase } = await requireStaff();
   const since = new Date(nowMs() - 30 * DAY).toISOString();
 
-  const [ordersQ, rentalsQ, listingsQ, usersQ, settingsQ, activityQ] = await Promise.all([
+  const [ordersQ, rentalsQ, listingsQ, usersQ, settingsQ, activityQ, ticketsQ] = await Promise.all([
     supabase
       .from("orders")
       .select("id, code, status, total, purchase_subtotal, rental_subtotal, delivery_fee, platform_fee, created_at, customer:profiles!orders_user_id_fkey(display_name)")
@@ -37,7 +37,9 @@ export default async function AdminOverview() {
     supabase.from("profiles").select("id, created_at"),
     supabase.from("platform_settings").select("seller_commission_rate, rental_commission_rate").eq("id", 1).single(),
     supabase.from("audit_log").select("id, action, entity, detail, created_at").order("created_at", { ascending: false }).limit(8),
+    supabase.from("support_tickets").select("priority, assigned_to").in("status", ["open", "in_progress"]),
   ]);
+  const tickets = ticketsQ.error ? [] : (ticketsQ.data ?? []);
   const ledger = await supabase.from("order_items").select("commission_amount, payout_status").neq("payout_status", "cancelled");
 
   const orders = (ordersQ.data ?? []) as unknown as OrderRow[];
@@ -77,6 +79,8 @@ export default async function AdminOverview() {
   const maxN = Math.max(1, ...days.map((d) => d.n));
 
   const attention = [
+    { n: tickets.filter((t) => t.priority === "urgent" || t.priority === "high").length, label: "high-priority support requests", href: "/admin/support" },
+    { n: tickets.filter((t) => !t.assigned_to).length, label: "support requests nobody has picked up", href: "/admin/support" },
     { n: countL("pending_verification"), label: "listings waiting for verification", href: "/admin/verification" },
     { n: toPack, label: "orders to pack", href: "/admin/orders?status=confirmed" },
     { n: inTransit, label: "orders on the way", href: "/admin/orders?status=in_transit" },
@@ -86,7 +90,11 @@ export default async function AdminOverview() {
 
   return (
     <>
-      <AdminHeader title="Overview" sub={`Everything happening on Book Bee. Updated ${new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}.`} />
+      <AdminHeader title="Overview" sub={`Everything happening on Book Bee. Updated ${new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}.`}>
+        <Link href="/admin/analytics" className="inline-flex h-10 items-center rounded-full bg-ink px-5 text-sm text-paper">
+          Full analytics →
+        </Link>
+      </AdminHeader>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Gross sales" value={inr(gross)} hint="Purchases + rental fees, all time" tone="honey" />

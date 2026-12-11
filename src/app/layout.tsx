@@ -8,6 +8,7 @@ import { TabBar } from "@/components/TabBar";
 import { SmoothScroll } from "@/components/SmoothScroll";
 import { ErrorReporter } from "@/components/ErrorReporter";
 import { HideOnAdmin } from "@/components/HideOnAdmin";
+import { BeeLauncher } from "@/components/assistant/BeeLauncher";
 import { OnboardingGate } from "@/components/OnboardingGate";
 import { getSessionUser } from "@/lib/supabase/server";
 import { SITE_TAGLINE, SITE_URL } from "@/lib/site";
@@ -78,6 +79,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Footer />
           <TabBar />
         </HideOnAdmin>
+        <BeeLauncher />
         <Toaster
           position="top-center"
           offset="4.5rem"

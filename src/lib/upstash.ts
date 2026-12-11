@@ -33,6 +33,10 @@ const limiters = {
   write: make("write", 30, "10 m"),
   /** ISBN look-ups while listing, per user. */
   lookup: make("lookup", 60, "10 m"),
+  /** Chat-assistant messages, per IP + user. Each one costs an AI call. */
+  assistant: make("assistant", 12, "1 m"),
+  /** Chat-assistant messages per day, per IP + user. */
+  assistantDay: make("assistant-day", 150, "1 d"),
 };
 export type LimitKind = keyof typeof limiters;
 

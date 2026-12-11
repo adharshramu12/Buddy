@@ -16,6 +16,7 @@ export default function Privacy() {
           <li><strong>Delivery:</strong> recipient name, phone and address for each order, so our team can deliver and collect books.</li>
           <li><strong>Orders and rentals:</strong> what you buy, rent or sell, prices, deposits, refunds, and delivery and return status.</li>
           <li><strong>Listings:</strong> photos and details of books you submit, and our verification notes.</li>
+          <li><strong>Help and chat:</strong> messages you send to Bee (our assistant) or the support team, and a phone number if you ask us to call you. Guest chats are deleted after 30 days, account chats after 180 days unless they are part of an open request.</li>
           <li><strong>Reviews</strong> you write about sellers, and your reading interests if you choose to share them.</li>
           <li><strong>Technical:</strong> a sign-in cookie to keep you logged in, and server logs (time, page, error codes) to keep the service secure and working.</li>
         </ul>
@@ -36,6 +37,8 @@ export default function Privacy() {
           <li><strong>Book Bee delivery staff</strong> see the name, phone and address on the order they are handling.</li>
           <li><strong>Sellers</strong> see that their book sold or was rented. They do not see your address or phone.</li>
           <li><strong>Service providers</strong> who host our database and website (Supabase, Vercel or Render), and, when enabled, our payment and email providers, under contracts that limit their use of your data.</li>
+          <li><strong>AI providers</strong> (NVIDIA, Groq or OpenRouter) process your chat messages with Bee to write its replies. Don&rsquo;t share passwords, OTPs or card numbers in the chat.</li>
+          <li><strong>Our support team&rsquo;s Telegram alerts</strong> carry your request, name and the number you gave, so someone can call you back quickly.</li>
           <li><strong>Authorities</strong> when the law requires it.</li>
         </ul>
       </section>

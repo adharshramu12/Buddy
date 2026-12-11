@@ -1,5 +1,6 @@
 import { SERVICE_AREA, isServiceablePin } from "./site";
 import { z } from "zod";
+import { TICKET_CATEGORIES } from "./support";
 
 /*
  * One source of truth for input rules. Server actions parse every payload with
@@ -199,3 +200,25 @@ export const returnSchema = z.object({ rentalId: uuid, slot: text(80).min(1) });
 export function firstError(e: z.ZodError) {
   return e.issues[0]?.message ?? "Please check the form and try again.";
 }
+
+/* ------------------------------------------------------------------ support */
+
+export const ticketSchema = z.object({
+  category: z.enum(TICKET_CATEGORIES, "Pick what it's about."),
+  subject: z.string().trim().min(3, "Add a short subject.").max(120, "Keep the subject under 120 characters."),
+  description: z.string().trim().min(10, "Tell us a little more (at least 10 characters).").max(3000, "Keep it under 3000 characters."),
+  orderId: uuid.optional().nullable(),
+  phone: z
+    .string()
+    .trim()
+    .transform((s) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""))
+    .refine((s) => s === "" || /^[6-9]\d{9}$/.test(s), "Enter a 10-digit mobile number, or leave it empty.")
+    .optional(),
+});
+export type TicketInput = z.input<typeof ticketSchema>;
+
+export const ticketReplySchema = z.object({
+  ticketId: uuid,
+  body: z.string().trim().min(1, "Write a message first.").max(4000, "Keep it under 4000 characters."),
+  internal: z.boolean().optional(),
+});

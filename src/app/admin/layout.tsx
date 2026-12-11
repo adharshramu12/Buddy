@@ -9,13 +9,14 @@ export const metadata: Metadata = { title: { default: "Admin", template: "%s · 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const { supabase, profile } = await requireStaff();
 
-  const [pending, orders, returns, overdue, payouts, reports] = await Promise.all([
+  const [pending, orders, returns, overdue, payouts, reports, support] = await Promise.all([
     supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "pending_verification"),
     supabase.from("orders").select("id", { count: "exact", head: true }).in("status", ["confirmed", "packed", "out_for_delivery"]),
     supabase.from("rentals").select("id", { count: "exact", head: true }).in("status", ["return_requested", "return_in_transit", "inspecting"]),
     supabase.from("rentals").select("id", { count: "exact", head: true }).eq("status", "overdue"),
     supabase.from("order_items").select("id", { count: "exact", head: true }).eq("payout_status", "payable"),
     supabase.from("listing_reports").select("id", { count: "exact", head: true }).eq("status", "open"),
+    supabase.from("support_tickets").select("id", { count: "exact", head: true }).in("status", ["open", "in_progress"]),
   ]);
 
   const counts = {
@@ -24,6 +25,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     rentals: (returns.count ?? 0) + (overdue.count ?? 0),
     payouts: payouts.error ? 0 : (payouts.count ?? 0),
     reports: reports.error ? 0 : (reports.count ?? 0),
+    support: support.error ? 0 : (support.count ?? 0),
   };
 
   return (
