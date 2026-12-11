@@ -79,4 +79,5 @@ export interface PlatformSettings {
   freeDeliveryOver: number;
   platformFeeRate: number; // charged to buyer on purchases, proposed
   sellerCommissionRate: number; // Book Bee's cut of a sale, proposed 30–35%
+  rentalCommissionRate?: number; // Book Bee's cut of a rental fee
 }

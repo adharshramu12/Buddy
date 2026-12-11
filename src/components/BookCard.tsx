@@ -35,7 +35,7 @@ export function BookCard({ l }: { l: Listing }) {
     >
       <div className={clsx("relative rounded-[1.2rem] px-[16%] pb-[13%] pt-[15%]", stage)}>
         <div className="transition-transform duration-700 ease-[var(--ease-out-expo)] group-hover:-translate-y-1 group-hover:rotate-[-1.5deg]">
-          <Cover id={l.id} title={l.title} author={l.author} photo={l.photos[0]} />
+          <Cover id={l.id} title={l.title} author={l.author} photo={l.photos[0]} isbn={l.isbn} />
         </div>
         {l.verifiedCondition && (
           <span className="absolute right-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[0.65rem] font-medium backdrop-blur">{l.verifiedCondition}/10</span>

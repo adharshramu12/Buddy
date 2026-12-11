@@ -19,7 +19,7 @@ const tick = () => {
   } catch {}
 };
 
-export function PurchasePanel({ l }: { l: Listing }) {
+export function PurchasePanel({ l, signedIn = true }: { l: Listing; signedIn?: boolean }) {
   const router = useRouter();
   const canBuy = l.mode !== "rent";
   const canRent = l.mode !== "buy";
@@ -52,9 +52,11 @@ export function PurchasePanel({ l }: { l: Listing }) {
       deposit: l.deposit,
       condition: l.verifiedCondition,
       photo: l.photos[0] ?? null,
+      isbn: l.isbn,
     });
     tick();
-    if (go) return router.push("/cart");
+    // Guests keep the book in their bag and sign in with Book Bee before paying.
+    if (go) return router.push(signedIn ? "/cart" : "/login?next=%2Fcheckout&reason=checkout");
     toast(kind === "buy" ? "Added to your bag" : "Rental added to your bag", {
       description: kind === "buy" ? `${l.title} · ${inr(l.price)}` : `${l.title} · ${inr(l.rentalFee)} + ${inr(l.deposit)} deposit`,
       action: { label: "View bag", onClick: () => router.push("/cart") },
@@ -134,6 +136,7 @@ export function PurchasePanel({ l }: { l: Listing }) {
               <Button variant="secondary" className="w-full" onClick={() => addToBag(false)}>
                 Add to bag{hydrated && inCart ? ` (switch to ${kind})` : ""}
               </Button>
+              {!signedIn && <p className="pt-1 text-center text-xs text-mute">Browse freely. You&rsquo;ll sign in to Book Bee when you check out.</p>}
             </>
           )}
         </div>

@@ -7,7 +7,8 @@ import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { PHOTO_BUCKET } from "@/lib/supabase/env";
-import { submitListing } from "@/app/actions";
+import { lookupIsbn, submitListing, type IsbnInfo } from "@/app/actions";
+import { toast } from "sonner";
 import type { Category } from "@/lib/types";
 import { inr } from "@/lib/pricing";
 import { Cover } from "../Cover";
@@ -29,11 +30,25 @@ interface Photo {
   error?: string;
 }
 
-export function SellWizard({ categories, commission }: { categories: Category[]; commission: number }) {
+export function SellWizard({ categories, commission, rentalCommission }: { categories: Category[]; commission: number; rentalCommission?: number }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [d, setD] = useState({ title: "", author: "", isbn: "", category: "", description: "" });
+  const [looking, setLooking] = useState(false);
+  const [found, setFound] = useState<IsbnInfo | null>(null);
+
+  const lookup = async () => {
+    setLooking(true);
+    const r = await lookupIsbn(d.isbn);
+    setLooking(false);
+    if (!r.ok) {
+      setFound(null);
+      return void toast.error(r.error);
+    }
+    setFound(r.data!);
+    setD((cur) => ({ ...cur, title: r.data!.title, author: r.data!.author || cur.author }));
+  };
   const [condition, setCondition] = useState(8);
   const [notes, setNotes] = useState("");
   const [p, setP] = useState<PricingValue>({ mode: "both", price: "", rentalFee: "", rentalDays: "14", deposit: "" });
@@ -164,7 +179,41 @@ export function SellWizard({ categories, commission }: { categories: Category[];
         {step === 1 && (
           <section>
             <h2 className="display text-3xl">What is it?</h2>
-            <div className="mt-8 grid gap-5 sm:grid-cols-2">
+            <div className="mt-8 rounded-2xl border border-dashed border-honey/70 bg-butter/30 p-4">
+              <span className="label">Fastest way: look it up by ISBN</span>
+              <p className="-mt-1 mb-3 text-xs text-mute">The 10 or 13 digit number on the back cover, near the barcode.</p>
+              <div className="flex gap-2">
+                <input
+                  className="field flex-1"
+                  value={d.isbn}
+                  onChange={(e) => setD({ ...d, isbn: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), lookup())}
+                  placeholder="978…"
+                  inputMode="numeric"
+                  aria-label="ISBN"
+                />
+                <Button type="button" variant="secondary" className="shrink-0" disabled={looking || d.isbn.replace(/[^0-9Xx]/g, "").length < 10} onClick={lookup}>
+                  {looking ? "Looking…" : "Look up"}
+                </Button>
+              </div>
+              {found && (
+                <div className="mt-4 flex items-center gap-4">
+                  <div className="w-14 shrink-0">
+                    <Cover id={d.isbn} title={found.title} author={found.author} isbn={d.isbn} size="sm" />
+                  </div>
+                  <p className="text-sm">
+                    <span className="font-medium">{found.title}</span>
+                    <span className="block text-mute">
+                      {found.author}
+                      {found.publishYear ? ` · ${found.publishYear}` : ""}
+                      {found.pages ? ` · ${found.pages} pages` : ""}
+                    </span>
+                    <span className="block text-xs text-moss">Filled in below. Check it matches your copy.</span>
+                  </p>
+                </div>
+              )}
+            </div>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">
               <label className="sm:col-span-2">
                 <span className="label">Title</span>
                 <input className="field" value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder="The Midnight Library" />
@@ -174,10 +223,6 @@ export function SellWizard({ categories, commission }: { categories: Category[];
                 <input className="field" value={d.author} onChange={(e) => setD({ ...d, author: e.target.value })} placeholder="Matt Haig" />
               </label>
               <label>
-                <span className="label">ISBN (optional)</span>
-                <input className="field" value={d.isbn} onChange={(e) => setD({ ...d, isbn: e.target.value })} placeholder="978…" inputMode="numeric" />
-              </label>
-              <label className="sm:col-span-2">
                 <span className="label">Category</span>
                 <select className="field" value={d.category} onChange={(e) => setD({ ...d, category: e.target.value })}>
                   <option value="">Choose…</option>
@@ -221,7 +266,7 @@ export function SellWizard({ categories, commission }: { categories: Category[];
             <h2 className="display text-3xl">Set your terms.</h2>
             <p className="mt-2 text-ink-soft">We&rsquo;ll flag the price during verification if it seems unfair to readers.</p>
             <div className="mt-8">
-              <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={commission} />
+              <PricingFields v={p} set={(patch) => setP({ ...p, ...patch })} commission={commission} rentalCommission={rentalCommission} />
             </div>
           </section>
         )}

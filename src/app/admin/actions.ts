@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/admin";
+import { bustCatalog } from "@/lib/upstash";
 
 type Result = { ok: true } | { ok: false; error: string };
 
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 
-function done(error: { message: string } | null): Result {
+async function done(error: { message: string } | null): Promise<Result> {
+  if (!error) await bustCatalog();
   revalidatePath("/admin", "layout");
   revalidatePath("/explore");
   revalidatePath("/library");
@@ -74,6 +76,15 @@ export async function completeInspection(input: { rentalId: string; condition: n
     p_deduction: input.deduction,
     p_notes: input.notes.trim() || null,
   });
+  return done(error);
+}
+
+export async function markPayoutsPaid(itemIds: string[], reference: string): Promise<Result> {
+  const { supabase } = await requireStaff();
+  const ids = itemIds.filter(isUuid).slice(0, 500);
+  if (!ids.length) return { ok: false, error: "Nothing to pay." };
+  if (!reference.trim()) return { ok: false, error: "Add the UPI / bank reference." };
+  const { error } = await supabase.rpc("mark_payouts_paid", { p_items: ids, p_ref: reference.trim().slice(0, 80) });
   return done(error);
 }
 

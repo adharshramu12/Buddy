@@ -14,7 +14,7 @@ export default async function NewListing() {
   return (
     <>
       <PageHeader eyebrow="Sell" title="List a book." />
-      <div className="shell">{supabase ? <SellWizard categories={categories} commission={settings.sellerCommissionRate} /> : <SupabaseNotice what="Selling" />}</div>
+      <div className="shell">{supabase ? <SellWizard categories={categories} commission={settings.sellerCommissionRate} rentalCommission={settings.rentalCommissionRate ?? settings.sellerCommissionRate} /> : <SupabaseNotice what="Selling" />}</div>
     </>
   );
 }

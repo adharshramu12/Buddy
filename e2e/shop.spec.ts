@@ -34,11 +34,17 @@ test.describe("storefront", () => {
     if (await rentTab.isVisible()) await rentTab.click();
     await expect(page.getByText("Refundable deposit").first()).toBeVisible();
 
+    await expect(page.getByText(/never see your details/)).toBeVisible();
     await page.getByRole("button", { name: /Rent now/ }).first().click();
-    await expect(page).toHaveURL(/\/cart/);
+    // Guests are asked to sign in before paying (bag kept); without a database the bag opens directly.
+    await expect(page).toHaveURL(/\/cart|\/login/);
+    if (page.url().includes("/login")) {
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Almost yours.");
+      await page.goto("/cart");
+    }
     await expect(page.getByText("Renting")).toBeVisible();
     await expect(page.getByText("Refundable deposits")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Continue to checkout" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Continue to checkout|Sign in to check out/ })).toBeVisible();
   });
 
   test("unknown books show the friendly not-found page", async ({ page }) => {

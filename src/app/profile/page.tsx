@@ -53,6 +53,7 @@ export default async function Profile() {
               ["#addresses", "Addresses"],
               ["/library", "Library"],
               ["/sell/listings", `Selling (${listingCount ?? 0})`],
+              ["/sell/earnings", "Earnings"],
             ].map(([href, label]) => (
               <li key={href}>
                 <Link href={href} className="block rounded-full px-4 py-2 text-ink-soft hover:bg-white hover:text-ink">

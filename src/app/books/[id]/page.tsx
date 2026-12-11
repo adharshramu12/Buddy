@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
+import { recordView } from "@/lib/upstash";
 import { Cover } from "@/components/Cover";
 import { BookCard } from "@/components/BookCard";
 import { PurchasePanel } from "@/components/book/PurchasePanel";
 import { ConditionMeter } from "@/components/ui";
 import { ShieldIcon, StarIcon, TruckIcon, ReturnIcon } from "@/components/Icons";
 import { getListing, getListings } from "@/lib/data";
+import { getSessionUser } from "@/lib/supabase/server";
 import { fmtDate } from "@/lib/pricing";
 
 export async function generateMetadata({ params }: PageProps<"/books/[id]">): Promise<Metadata> {
@@ -51,6 +54,8 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   const { id } = await params;
   const l = await getListing(id);
   if (!l) notFound();
+  after(() => recordView(l.id)); // trending signal, recorded after the response is sent
+  const { user, supabase } = await getSessionUser();
 
   const related = (await getListings({ category: l.categorySlug }, 9)).filter((x) => x.id !== l.id).slice(0, 4);
   const fallbackRelated = related.length ? related : (await getListings({ group: l.categoryGroup }, 9)).filter((x) => x.id !== l.id).slice(0, 4);
@@ -77,7 +82,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-butter/50 to-transparent" />
               <div className="relative w-[58%] max-w-[300px] [perspective:1200px]">
                 <div className="transition-transform duration-700 hover:[transform:rotateY(-14deg)_rotateX(4deg)]">
-                  <Cover id={l.id} title={l.title} author={l.author} size="lg" />
+                  <Cover id={l.id} title={l.title} author={l.author} isbn={l.isbn} size="lg" />
                 </div>
               </div>
             </div>
@@ -103,7 +108,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
             <p className="mt-3 text-lg text-ink-soft">by {l.author}</p>
 
             <div className="mt-8">
-              <PurchasePanel l={l} />
+              <PurchasePanel l={l} signedIn={!supabase || !!user} />
             </div>
 
             <section className="mt-10 space-y-5">
@@ -146,7 +151,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
 
             <section className="mt-10 grid gap-5 border-t border-line pt-10 sm:grid-cols-3">
               {[
-                [TruckIcon, "Delivered by us", "Book Bee packs and delivers in 2–3 days. You never coordinate with the seller."],
+                [TruckIcon, "Delivered by us", "Book Bee collects it from the seller and delivers in 2–3 days. You never deal with the seller, and they never see your details."],
                 [ShieldIcon, "Inspected", "Condition, photos and price checked before it went live."],
                 [ReturnIcon, "Easy rental returns", "We collect from your door, inspect, and refund your deposit."],
               ].map(([Icon, t, d]) => {

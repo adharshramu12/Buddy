@@ -51,7 +51,7 @@ export interface PricingValue {
   deposit: string;
 }
 
-export function PricingFields({ v, set, commission }: { v: PricingValue; set: (patch: Partial<PricingValue>) => void; commission: number }) {
+export function PricingFields({ v, set, commission, rentalCommission = commission }: { v: PricingValue; set: (patch: Partial<PricingValue>) => void; commission: number; rentalCommission?: number }) {
   const showBuy = v.mode !== "rent";
   const showRent = v.mode !== "buy";
   const price = Number(v.price) || 0;
@@ -103,6 +103,13 @@ export function PricingFields({ v, set, commission }: { v: PricingValue; set: (p
             </label>
             <Money label="Refundable deposit" value={v.deposit} onChange={(deposit) => set({ deposit })} hint="Held, returned after inspection" />
           </div>
+          {Number(v.rentalFee) > 0 && (
+            <p className="rounded-2xl bg-cream/70 px-4 py-3 text-sm">
+              <span className="text-ink-soft">Each rental earns you about </span>
+              <span className="font-medium">{inr(Number(v.rentalFee) * (1 - rentalCommission))}</span>
+              <span className="block text-xs text-mute">after Book Bee&rsquo;s {Math.round(rentalCommission * 100)}% share. The deposit is never income: it goes back to the reader.</span>
+            </p>
+          )}
           <p className="text-xs leading-relaxed text-mute">
             The fee and the deposit are always shown to readers separately. The deposit protects your copy and is only reduced if Book Bee finds damage on
             return.

@@ -18,6 +18,9 @@ Everything the platforms need is already in the repo:
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` | Supabase → Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` | Safe to expose; RLS protects data |
 | `NEXT_PUBLIC_ONLINE_PAYMENTS` | `off` | `on` only after Razorpay is wired to `confirm_payment()` |
+| `NEXT_PUBLIC_SITE_URL` | `https://your-domain` | Canonical links, sitemap, share cards |
+| `UPSTASH_REDIS_REST_URL` | from Upstash console | **Server-only.** Rate limiting, cache, trending. Optional |
+| `UPSTASH_REDIS_REST_TOKEN` | from Upstash console | **Server-only secret.** Never prefix with `NEXT_PUBLIC_` |
 
 `NEXT_PUBLIC_*` values are **baked in at build time**. Set them before the first build, and redeploy after changing them.
 Never add the `sb_secret_…` key to the frontend or these variables.

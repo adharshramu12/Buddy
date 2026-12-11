@@ -1,6 +1,8 @@
 import "server-only";
 import seed from "@/data/seed.json";
 import { createClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { cached, trendingIds } from "@/lib/upstash";
 import type { Category, Listing, ListingFilters, ListingMode, ListingStatus, PlatformSettings, Review, Seller } from "./types";
 
 /* ----------------------------------------------------------------------------
@@ -86,19 +88,19 @@ export function leadPrice(l: Listing) {
   return l.mode === "rent" ? l.rentalFee ?? 0 : l.price ?? 0;
 }
 
-export async function getCategories(): Promise<Category[]> {
+async function loadCategories(): Promise<Category[]> {
   const supabase = await createClient();
   if (!supabase) return categories;
   const { data } = await supabase.from("categories").select("slug,name,group_name").order("sort_order");
   return (data ?? []).map((c) => ({ slug: c.slug, name: c.name, group: c.group_name }));
 }
 
-export async function getSettings(): Promise<PlatformSettings> {
+async function loadSettings(): Promise<PlatformSettings> {
   const supabase = await createClient();
   if (!supabase) return seed.settings;
   const { data } = await supabase
     .from("platform_settings")
-    .select("delivery_fee,free_delivery_over,platform_fee_rate,seller_commission_rate")
+    .select("delivery_fee,free_delivery_over,platform_fee_rate,seller_commission_rate,rental_commission_rate")
     .eq("id", 1)
     .single();
   if (!data) return seed.settings;
@@ -107,10 +109,11 @@ export async function getSettings(): Promise<PlatformSettings> {
     freeDeliveryOver: Number(data.free_delivery_over),
     platformFeeRate: Number(data.platform_fee_rate),
     sellerCommissionRate: Number(data.seller_commission_rate),
+    rentalCommissionRate: Number(data.rental_commission_rate),
   };
 }
 
-export async function getListings(f: ListingFilters = {}, limit = 60): Promise<Listing[]> {
+async function loadListings(f: ListingFilters = {}, limit = 60): Promise<Listing[]> {
   const supabase = await createClient();
 
   if (!supabase) {
@@ -189,7 +192,7 @@ export async function getFeatured(limit = 8) {
 }
 
 /** Public detail read. RLS only returns verified listings (or the caller's own). */
-export async function getListing(id: string): Promise<Listing | null> {
+async function loadListing(id: string): Promise<Listing | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const supabase = await createClient();
   if (!supabase) return seedListings.find((l) => l.id === id) ?? null;
@@ -197,7 +200,7 @@ export async function getListing(id: string): Promise<Listing | null> {
   return data ? rowToListing(data) : null;
 }
 
-export async function getSeller(id: string): Promise<Seller | null> {
+async function loadSeller(id: string): Promise<Seller | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const supabase = await createClient();
   if (!supabase) return sellers.find((s) => s.id === id) ?? null;
@@ -213,7 +216,7 @@ export async function getSeller(id: string): Promise<Seller | null> {
   };
 }
 
-export async function getSellerReviews(id: string): Promise<Review[]> {
+async function loadSellerReviews(id: string): Promise<Review[]> {
   const supabase = await createClient();
   if (!supabase) {
     const s = sellers.find((x) => x.id === id);
@@ -223,9 +226,10 @@ export async function getSellerReviews(id: string): Promise<Review[]> {
       { id: "r2", rating: 9, body: "Condition matched the verified score. Would rent again.", reviewer: "Divya K.", createdAt: "2026-10-21" },
     ];
   }
+  // Masked reviewer names only (public_reviews view); reviewers' profiles are private.
   const { data } = await supabase
-    .from("reviews")
-    .select("id,rating,body,created_at,reviewer:profiles!reviews_reviewer_id_fkey(display_name)")
+    .from("public_reviews")
+    .select("id,rating,body,created_at,reviewer_name")
     .eq("seller_id", id)
     .order("created_at", { ascending: false })
     .limit(20);
@@ -234,7 +238,7 @@ export async function getSellerReviews(id: string): Promise<Review[]> {
     rating: r.rating,
     body: r.body ?? "",
     createdAt: r.created_at,
-    reviewer: (r.reviewer as unknown as { display_name: string } | null)?.display_name ?? "Reader",
+    reviewer: r.reviewer_name ?? "Reader",
   }));
 }
 
@@ -254,4 +258,37 @@ export async function getGroupCounts() {
   const counts = new Map<string, number>();
   for (const l of all) counts.set(l.categoryGroup, (counts.get(l.categoryGroup) ?? 0) + 1);
   return counts;
+}
+
+/* ----------------------------------------------------------------------------
+   Cached public reads (Upstash). Only data that is identical for every visitor
+   is cached; anything a signed-in user sees differently goes straight to Supabase.
+---------------------------------------------------------------------------- */
+
+const PUBLIC_STATES: ListingStatus[] = ["available", "reserved", "rented"];
+
+export const getCategories = () => (isSupabaseConfigured ? cached("categories", 3600, loadCategories) : loadCategories());
+export const getSettings = () => (isSupabaseConfigured ? cached("settings", 300, loadSettings) : loadSettings());
+
+export function getListings(f: ListingFilters = {}, limit = 60) {
+  if (!isSupabaseConfigured) return loadListings(f, limit);
+  return cached(`listings:${JSON.stringify(f)}:${limit}`, 60, () => loadListings(f, limit));
+}
+
+/** Detail read. Cached only when the listing is public; a seller's own pending listing is never cached. */
+export function getListing(id: string) {
+  if (!isSupabaseConfigured) return loadListing(id);
+  return cached(`listing:${id}`, 60, () => loadListing(id), (l) => !!l && PUBLIC_STATES.includes(l.status));
+}
+
+export const getSeller = (id: string) => (isSupabaseConfigured ? cached(`seller:${id}`, 300, () => loadSeller(id), (s) => !!s) : loadSeller(id));
+export const getSellerReviews = (id: string) => (isSupabaseConfigured ? cached(`reviews:${id}`, 300, () => loadSellerReviews(id)) : loadSellerReviews(id));
+
+/** Most-viewed live books this week (needs Upstash). Empty when there isn't enough signal yet. */
+export async function getTrending(limit = 8): Promise<Listing[]> {
+  const ids = await trendingIds(limit * 2);
+  if (ids.length < 3) return [];
+  const all = await getListings({}, 500);
+  const byId = new Map(all.map((l) => [l.id, l]));
+  return ids.map((id) => byId.get(id)).filter((l): l is Listing => !!l).slice(0, limit);
 }

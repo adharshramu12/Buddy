@@ -9,17 +9,19 @@ export const metadata: Metadata = { title: { default: "Admin", template: "%s · 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const { supabase, profile } = await requireStaff();
 
-  const [pending, orders, returns, overdue] = await Promise.all([
+  const [pending, orders, returns, overdue, payouts] = await Promise.all([
     supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "pending_verification"),
     supabase.from("orders").select("id", { count: "exact", head: true }).in("status", ["confirmed", "packed", "out_for_delivery"]),
     supabase.from("rentals").select("id", { count: "exact", head: true }).in("status", ["return_requested", "return_in_transit", "inspecting"]),
     supabase.from("rentals").select("id", { count: "exact", head: true }).eq("status", "overdue"),
+    supabase.from("order_items").select("id", { count: "exact", head: true }).eq("payout_status", "payable"),
   ]);
 
   const counts = {
     verification: pending.count ?? 0,
     orders: orders.count ?? 0,
     rentals: (returns.count ?? 0) + (overdue.count ?? 0),
+    payouts: payouts.error ? 0 : (payouts.count ?? 0),
   };
 
   return (

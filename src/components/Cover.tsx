@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import clsx from "clsx";
 import { coverStyle } from "@/lib/cover-style";
 
@@ -6,12 +9,24 @@ interface Props {
   title: string;
   author: string;
   photo?: string | null;
+  isbn?: string | null;
   className?: string;
   size?: "sm" | "md" | "lg";
 }
 
-/** A seller photo when we have one, otherwise a typographic house-edition cover. */
-export function Cover({ id, title, author, photo, className, size = "md" }: Props) {
+/** Published cover image for an ISBN from Open Library (Internet Archive). 404s when there isn't one. */
+export function openLibraryCover(isbn: string | null | undefined, size: "S" | "M" | "L" = "L") {
+  const clean = (isbn ?? "").replace(/[^0-9Xx]/g, "");
+  return clean.length === 10 || clean.length === 13 ? `https://covers.openlibrary.org/b/isbn/${clean}-${size}.jpg?default=false` : null;
+}
+
+/**
+ * Seller photo first; else the book's real published cover (by ISBN); always with the
+ * typographic house cover underneath, so nothing ever shows broken or jumps while loading.
+ */
+export function Cover({ id, title, author, photo, isbn, className, size = "md" }: Props) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const base = clsx(
     "relative aspect-[2/3] w-full overflow-hidden rounded-[6px] shadow-[0_1px_1px_rgba(0,0,0,.08),0_12px_28px_-14px_rgba(28,28,26,.45)]",
     className,
@@ -21,11 +36,12 @@ export function Cover({ id, title, author, photo, className, size = "md" }: Prop
     return (
       <div className={base}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={photo} alt={`${title} — seller photo`} className="h-full w-full object-cover" loading="lazy" />
+        <img src={photo} alt={`${title}, seller photo`} className="h-full w-full object-cover" loading="lazy" decoding="async" />
       </div>
     );
   }
 
+  const real = failed ? null : openLibraryCover(isbn, size === "sm" ? "M" : "L");
   const { palette, layout } = coverStyle(id);
   const t = size === "lg" ? "text-[clamp(1.6rem,3.2vw,2.6rem)]" : size === "sm" ? "text-[0.95rem]" : "text-[clamp(1.05rem,1.6vw,1.35rem)]";
   const a = size === "lg" ? "text-xs" : "text-[0.6rem]";
@@ -59,6 +75,24 @@ export function Cover({ id, title, author, photo, className, size = "md" }: Prop
           <h3 className={clsx("display text-left leading-[1.02]", t)}>{title}</h3>
           <span className={clsx("mt-[6%] tracking-[0.2em] uppercase opacity-70", a)}>{author}</span>
         </div>
+      )}
+
+      {real && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={real}
+          alt={`Cover of ${title}`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(e) => {
+            // Open Library returns a 1×1 placeholder for some ISBNs; treat it as missing.
+            if (e.currentTarget.naturalWidth < 20) setFailed(true);
+            else setLoaded(true);
+          }}
+          onError={() => setFailed(true)}
+          className={clsx("absolute inset-0 h-full w-full object-cover transition-opacity duration-700", loaded ? "opacity-100" : "opacity-0")}
+        />
       )}
     </div>
   );

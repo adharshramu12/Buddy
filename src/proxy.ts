@@ -1,14 +1,36 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_KEY, SUPABASE_URL, isSupabaseConfigured } from "@/lib/supabase/env";
+import { clientIp, rateLimit } from "@/lib/upstash";
 
-const PROTECTED = ["/checkout", "/sell/new", "/sell/listings", "/library", "/profile", "/orders"];
+const PROTECTED = ["/checkout", "/sell/new", "/sell/listings", "/sell/earnings", "/library", "/profile", "/orders"];
 
-/** Keeps the Supabase session cookie fresh and bounces signed-out visitors away from account pages. */
+function tooMany(retryAfter: number) {
+  return new NextResponse(
+    `<!doctype html><meta charset="utf-8"><title>Slow down · Book Bee</title><body style="font-family:system-ui;background:#fffaea;color:#2f2e2b;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center"><div><h1 style="font-family:Georgia,serif;font-weight:500">Easy there, busy bee.</h1><p>Too many requests from your network. Please try again in a minute.</p></div>`,
+    { status: 429, headers: { "Content-Type": "text/html; charset=utf-8", "Retry-After": String(retryAfter) } },
+  );
+}
+
+/**
+ * Runs before every page and action:
+ *  1. per-IP rate limits (Upstash; no-op when not configured),
+ *  2. keeps the Supabase session cookie fresh,
+ *  3. sends signed-out visitors to sign in for account pages. Browsing stays open to everyone.
+ */
 export async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+
+  const ip = clientIp(request.headers);
+  const page = await rateLimit("page", ip);
+  if (!page.ok) return tooMany(page.retryAfter);
+  if (pathname === "/explore" && searchParams.get("q")) {
+    const search = await rateLimit("search", ip);
+    if (!search.ok) return tooMany(search.retryAfter);
+  }
+
   // Confirmation / OAuth links fall back to the Site URL ("/?code=…") when the exact
   // redirect URL isn't allow-listed in Supabase. Route them to the callback anyway.
-  const { pathname, searchParams } = request.nextUrl;
   if (pathname === "/" && searchParams.has("code")) {
     const url = request.nextUrl.clone();
     url.pathname = "/auth/callback";

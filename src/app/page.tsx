@@ -6,7 +6,7 @@ import { BookCard } from "@/components/BookCard";
 import { Reveal } from "@/components/Reveal";
 import { ArrowIcon } from "@/components/Icons";
 import { BeeIllustration } from "@/components/Logo";
-import { getFeatured, getGroupCounts, getListings, getReaderPrefs } from "@/lib/data";
+import { getFeatured, getGroupCounts, getListings, getReaderPrefs, getTrending } from "@/lib/data";
 
 const VERIFY = [
   ["You submit", "Photos, title, the condition you think it's in, and your price."],
@@ -22,7 +22,7 @@ export default async function Home() {
   const heroBooks = (featured.length >= 9 ? featured : [...featured, ...all.filter((l) => !featured.includes(l))]).slice(0, 9);
   const rentExample = all.find((l) => l.mode !== "buy" && l.rentalFee && l.deposit) ?? null;
   const cheapest = all.length ? Math.min(...all.map((l) => l.price ?? Infinity).filter(Number.isFinite)) : 0;
-  const me = await getReaderPrefs();
+  const [me, trending] = await Promise.all([getReaderPrefs(), getTrending(4)]);
   const picks = me?.interests.length ? all.filter((l) => me.interests.includes(l.categorySlug)).slice(0, 8) : [];
 
   return (
@@ -107,6 +107,19 @@ export default async function Home() {
           </Reveal>
         </div>
       </section>
+
+      {/* --------------------------------------------------- trending (Upstash view counts) */}
+      {trending.length >= 3 && (
+        <section className="shell pb-20">
+          <p className="eyebrow mb-4">Trending in Vijayawada</p>
+          <h2 className="display mb-10 text-[clamp(2.2rem,4.4vw,3.6rem)]">What readers are opening this week.</h2>
+          <Reveal className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-4">
+            {trending.map((l) => (
+              <BookCard key={l.id} l={l} />
+            ))}
+          </Reveal>
+        </section>
+      )}
 
       {/* --------------------------------------------------- featured */}
       <section className="shell">

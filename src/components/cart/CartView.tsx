@@ -13,7 +13,7 @@ import { Summary } from "./Summary";
 
 const noop = () => () => {};
 
-export function CartView({ settings }: { settings: PlatformSettings }) {
+export function CartView({ settings, signedIn = true }: { settings: PlatformSettings; signedIn?: boolean }) {
   const { lines, remove, setKind, add } = useCart();
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   if (!hydrated) return <div className="h-64" />;
@@ -48,7 +48,7 @@ export function CartView({ settings }: { settings: PlatformSettings }) {
                 {(group as typeof lines).map((l) => (
                   <li key={l.listingId} className="flex gap-5 py-6">
                     <Link href={`/books/${l.listingId}`} className="w-20 shrink-0 sm:w-24">
-                      <Cover id={l.listingId} title={l.title} author={l.author} photo={l.photo} size="sm" />
+                      <Cover id={l.listingId} title={l.title} author={l.author} photo={l.photo} isbn={l.isbn} size="sm" />
                     </Link>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <div className="flex justify-between gap-4">
@@ -108,9 +108,10 @@ export function CartView({ settings }: { settings: PlatformSettings }) {
 
       <div className="lg:sticky lg:top-24 lg:self-start">
         <Summary t={t} freeOver={settings.freeDeliveryOver}>
-          <ButtonLink href="/checkout" className="mt-6 w-full">
-            Continue to checkout
+          <ButtonLink href={signedIn ? "/checkout" : "/login?next=%2Fcheckout&reason=checkout"} className="mt-6 w-full">
+            {signedIn ? "Continue to checkout" : "Sign in to check out"}
           </ButtonLink>
+          {!signedIn && <p className="mt-3 text-center text-xs text-mute">Your bag is saved on this device while you sign in.</p>}
         </Summary>
       </div>
     </div>

@@ -55,7 +55,10 @@ export default async function MyListings({ searchParams }: PageProps<"/sell/list
           </div>
         )}
 
-        <div className="mb-8 flex justify-end">
+        <div className="mb-8 flex flex-wrap justify-end gap-2">
+          <ButtonLink href="/sell/earnings" variant="secondary">
+            Earnings
+          </ButtonLink>
           <ButtonLink href="/sell/new">
             <PlusIcon width={16} height={16} /> New listing
           </ButtonLink>

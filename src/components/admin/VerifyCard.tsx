@@ -45,7 +45,7 @@ export function VerifyCard({ l, commission }: { l: Listing; commission: number }
             ))
           ) : (
             <div className="col-span-3 mx-auto w-24">
-              <Cover id={l.id} title={l.title} author={l.author} size="sm" />
+              <Cover id={l.id} title={l.title} author={l.author} isbn={l.isbn} size="sm" />
             </div>
           )}
         </div>

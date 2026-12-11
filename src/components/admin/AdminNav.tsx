@@ -9,13 +9,14 @@ const ITEMS = [
   { href: "/admin/verification", label: "Verification", key: "verification" },
   { href: "/admin/orders", label: "Orders", key: "orders" },
   { href: "/admin/rentals", label: "Rentals & returns", key: "rentals" },
+  { href: "/admin/payouts", label: "Payouts", key: "payouts" },
   { href: "/admin/listings", label: "Listings", key: null },
   { href: "/admin/users", label: "Users", key: null },
   { href: "/admin/activity", label: "Activity log", key: null },
   { href: "/admin/settings", label: "Settings", key: null },
 ] as const;
 
-export function AdminNav({ counts }: { counts: Record<"verification" | "orders" | "rentals", number> }) {
+export function AdminNav({ counts }: { counts: Record<"verification" | "orders" | "rentals" | "payouts", number> }) {
   const path = usePathname();
   return (
     <nav aria-label="Admin">

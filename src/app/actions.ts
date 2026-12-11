@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { bustCatalog, cached, clientIp, rateLimit } from "@/lib/upstash";
 import { createClient } from "@/lib/supabase/server";
 import { log } from "@/lib/log";
 import {
@@ -43,6 +45,13 @@ function dbError(action: string, e: { code?: string; message: string }): { ok: f
   return { ok: false, error: "Something went wrong on our side. Please try again." };
 }
 
+/** Per IP + user throttle for writes (Upstash). The database enforces its own per-user limits too. */
+async function throttle(userId: string): Promise<{ ok: false; error: string } | null> {
+  const ip = clientIp(await headers());
+  const r = await rateLimit("write", `${ip}:${userId}`);
+  return r.ok ? null : { ok: false, error: "You're doing that too often. Please wait a few minutes and try again." };
+}
+
 /* -------------------------------------------------------------- checkout */
 
 export async function quoteOrder(lines: unknown) {
@@ -59,6 +68,8 @@ export async function placeOrder(input: unknown): Promise<Result<string>> {
   const parsed = placeOrderSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
   const { lines, addressId, method } = parsed.data;
+  const slow = await throttle(user!.id);
+  if (slow) return slow;
 
   const { data, error: e } = await supabase.rpc("place_order", {
     p_lines: lines.map((l) => ({ listing_id: l.listingId, kind: l.kind })),
@@ -67,6 +78,7 @@ export async function placeOrder(input: unknown): Promise<Result<string>> {
   });
   if (e) return dbError("place_order", e);
   log.info("order_placed", { order: data, user: user!.id, items: lines.length, method });
+  await bustCatalog();
   revalidatePath("/library");
   revalidatePath("/explore");
   return { ok: true, data: data as string };
@@ -87,6 +99,8 @@ export async function addAddress(_: unknown, form: FormData): Promise<Result<str
     is_default: form.get("is_default") === "on",
   });
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
+  const slow = await throttle(user.id);
+  if (slow) return slow;
   const { data, error: e } = await supabase
     .from("addresses")
     .insert({ ...parsed.data, user_id: user.id })
@@ -115,6 +129,8 @@ export async function submitListing(input: ListingInput): Promise<Result<string>
   const parsed = listingSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
   const i = parsed.data;
+  const slow = await throttle(user!.id);
+  if (slow) return slow;
   // Photos must live in this seller's own folder of our bucket — never arbitrary URLs.
   const own = `/storage/v1/object/public/listing-photos/${user!.id}/`;
   if (!i.photos.every((p) => p.includes(own))) return { ok: false, error: "Please upload the photos again." };
@@ -174,6 +190,7 @@ export async function cancelOrder(orderId: string): Promise<Result> {
   if (!uuid.safeParse(orderId).success) return { ok: false, error: "Unknown order." };
   const { error: e } = await supabase.rpc("cancel_order", { p_order: orderId, p_reason: "Cancelled by you" });
   if (e) return dbError("cancel_order", e);
+  await bustCatalog();
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/library");
   revalidatePath("/explore");
@@ -199,6 +216,8 @@ export async function addReview(input: unknown): Promise<Result> {
   const parsed = reviewSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
   const r = parsed.data;
+  const slow = await throttle(user.id);
+  if (slow) return slow;
   const { error: e } = await supabase.from("reviews").insert({
     order_item_id: r.orderItemId,
     seller_id: r.sellerId,
@@ -211,6 +230,55 @@ export async function addReview(input: unknown): Promise<Result> {
   if (e) return dbError("add_review", e);
   revalidatePath("/library");
   return { ok: true };
+}
+
+/* -------------------------------------------------------------- ISBN look-up */
+
+export interface IsbnInfo {
+  title: string;
+  author: string;
+  publishYear: string | null;
+  pages: number | null;
+  cover: string | null;
+}
+
+/** Fill title/author from Open Library when a seller enters an ISBN. Cached; rate-limited per user. */
+export async function lookupIsbn(raw: string): Promise<Result<IsbnInfo>> {
+  const { user, error } = await authed();
+  if (!user) return { ok: false, error: error! };
+  const isbn = raw.replace(/[^0-9Xx]/g, "").toUpperCase();
+  if (isbn.length !== 10 && isbn.length !== 13) return { ok: false, error: "Enter a 10 or 13 digit ISBN." };
+  const limited = await rateLimit("lookup", user.id);
+  if (!limited.ok) return { ok: false, error: "Too many look-ups. Please wait a few minutes." };
+
+  const info = await cached<IsbnInfo | null>(
+    `isbn:${isbn}`,
+    60 * 60 * 24 * 30,
+    async () => {
+      try {
+        const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`, {
+          headers: { "User-Agent": "BookBee/1.0 (book marketplace)" },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!res.ok) return null;
+        const json = (await res.json()) as Record<string, { title?: string; authors?: { name: string }[]; publish_date?: string; number_of_pages?: number; cover?: { large?: string; medium?: string } }>;
+        const b = json[`ISBN:${isbn}`];
+        if (!b?.title) return null;
+        return {
+          title: b.title.slice(0, 300),
+          author: (b.authors ?? []).map((a) => a.name).join(", ").slice(0, 200),
+          publishYear: b.publish_date?.match(/\d{4}/)?.[0] ?? null,
+          pages: b.number_of_pages ?? null,
+          cover: b.cover?.large ?? b.cover?.medium ?? null,
+        };
+      } catch (e) {
+        log.warn("isbn_lookup_failed", { isbn, message: e instanceof Error ? e.message : String(e) });
+        return null;
+      }
+    },
+    (v) => v !== null,
+  );
+  return info ? { ok: true, data: info } : { ok: false, error: "We couldn't find that ISBN. You can type the details in." };
 }
 
 /* -------------------------------------------------------------- account */
@@ -252,6 +320,18 @@ export async function completeOnboarding(input: unknown): Promise<Result> {
   const { error: e } = await supabase.from("profiles").update(patch).eq("id", user.id);
   if (e) return dbError("onboarding", e);
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Where Book Bee sends a seller's payouts. Visible only to the seller and Book Bee staff. */
+export async function savePayoutUpi(_: unknown, form: FormData): Promise<Result> {
+  const { supabase, user, error } = await authed();
+  if (!supabase || !user) return { ok: false, error: error! };
+  const upi = (form.get("upi")?.toString() ?? "").trim();
+  if (upi && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$/.test(upi)) return { ok: false, error: "That doesn't look like a UPI ID (e.g. name@okaxis)." };
+  const { error: e } = await supabase.from("profiles").update({ payout_upi: upi || null }).eq("id", user.id);
+  if (e) return dbError("save_payout_upi", e);
+  revalidatePath("/sell/earnings");
   return { ok: true };
 }
 

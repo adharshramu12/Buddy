@@ -7,14 +7,14 @@ Browser (Next.js pages, React 19, Three.js hero, GSAP)
    │  HTTPS
    ▼
 Next.js 16 server (Vercel bom1 / Render Singapore)
-   ├─ proxy.ts ............ refreshes Supabase session cookie, gates signed-out users
+   ├─ proxy.ts ............ per-IP rate limit (Upstash), refreshes Supabase session, gates account pages
    ├─ Server Components ... read catalogue, orders, rentals (as the signed-in user)
    ├─ Server Actions ...... every write: zod-validated, then Supabase RPC / insert
    ├─ /admin .............. staff-only operations dashboard (role checked server-side)
    └─ /api/health ......... liveness + database reachability for load balancers
    │  supabase-js (publishable key + user JWT)
    ▼
-Supabase (Postgres 17, Auth, Storage)
+Supabase (PostgreSQL, Auth, Storage)
    ├─ Row-level security on every table (customers see only their own rows)
    ├─ Business rules in SQL functions (place_order, submit_listing, advance_order, …)
    ├─ Triggers: force new listings to pending, guard status changes, rate limits, audit
@@ -23,6 +23,24 @@ Supabase (Postgres 17, Auth, Storage)
 ```
 
 There is no separate API server: Postgres is the backend. The web app holds no secrets beyond the publishable key, and the database decides what every request may do.
+
+## Marketplace model (mediated, OLX-style)
+
+- **Anyone can browse** every book, seller card and policy without an account.
+- **Supabase Auth is required to buy, rent or sell.** Guests keep their bag and sign in at checkout.
+- **Book Bee is the middleman.** Buyers and sellers never see each other's contact details. Publicly a seller is a masked name ("Ananya R."), neighbourhood and rating (`seller_stats`, `public_reviews` views); the `profiles` table itself is readable only by its owner and staff.
+- **Commission ledger.** Every `order_items` row snapshots `commission_rate`, `commission_amount` and `seller_payout` at checkout (trigger). Payout moves `pending → payable` on delivery, `→ paid` when ops record the UPI reference (`mark_payouts_paid`), or `→ cancelled`. Rental deposits are never income and never part of a payout.
+
+## Upstash Redis (optional)
+
+| Use | Where |
+|---|---|
+| Per-IP limits on page views and searches | `src/proxy.ts` |
+| Per IP+user limits on writes and ISBN look-ups | `src/app/actions.ts` |
+| Cached public catalogue reads (versioned, busted on every shop change) | `src/lib/data.ts` → `cached()` |
+| View counts → "Trending this week" | `recordView()` on book pages, `getTrending()` on home |
+
+All helpers fail open; the database's own rate limits still apply.
 
 ## Domain model
 

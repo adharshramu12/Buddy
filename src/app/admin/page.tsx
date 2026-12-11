@@ -38,6 +38,7 @@ export default async function AdminOverview() {
     supabase.from("platform_settings").select("seller_commission_rate, rental_commission_rate").eq("id", 1).single(),
     supabase.from("audit_log").select("id, action, entity, detail, created_at").order("created_at", { ascending: false }).limit(8),
   ]);
+  const ledger = await supabase.from("order_items").select("commission_amount, payout_status").neq("payout_status", "cancelled");
 
   const orders = (ordersQ.data ?? []) as unknown as OrderRow[];
   const live = orders.filter((o) => o.status !== "cancelled");
@@ -47,7 +48,11 @@ export default async function AdminOverview() {
   const sc = Number(settingsQ.data?.seller_commission_rate ?? 0.3);
   const rc = Number(settingsQ.data?.rental_commission_rate ?? 0.3);
   const gross = sum(live, (o) => Number(o.purchase_subtotal) + Number(o.rental_subtotal));
-  const earnings = sum(live, (o) => Number(o.purchase_subtotal) * sc + Number(o.rental_subtotal) * rc + Number(o.delivery_fee) + Number(o.platform_fee));
+  // Recorded commission (ledger) when available; otherwise estimate from current rates.
+  const fees = sum(live, (o) => Number(o.delivery_fee) + Number(o.platform_fee));
+  const earnings = ledger.error
+    ? sum(live, (o) => Number(o.purchase_subtotal) * sc + Number(o.rental_subtotal) * rc) + fees
+    : (ledger.data ?? []).reduce((t, r) => t + Number(r.commission_amount ?? 0), 0) + fees;
 
   const rentals = rentalsQ.data ?? [];
   const depositsHeld = rentals.filter((r) => r.deposit_status === "held").reduce((s, r) => s + Number(r.deposit), 0);
@@ -85,7 +90,7 @@ export default async function AdminOverview() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Gross sales" value={inr(gross)} hint="Purchases + rental fees, all time" tone="honey" />
-        <Stat label="Book Bee earnings" value={inr(earnings)} hint={`Est. at ${Math.round(sc * 100)}% / ${Math.round(rc * 100)}% + delivery`} />
+        <Stat label="Book Bee earnings" value={inr(earnings)} hint={ledger.error ? `Est. at ${Math.round(sc * 100)}% / ${Math.round(rc * 100)}% + delivery` : "Commission + delivery + fees"} />
         <Stat label="Deposits held" value={inr(depositsHeld)} hint="Readers' money, not revenue" tone="mint" />
         <Stat label="Orders, 30 days" value={recent30.length} hint={`${inr(sum(recent30, (o) => o.total))} collected or due`} href="/admin/orders" />
         <Stat label="Live books" value={countL("available")} hint={`${countL("sold")} sold · ${countL("rented") + countL("reserved")} out or reserved`} href="/admin/listings" />

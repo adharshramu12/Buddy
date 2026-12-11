@@ -3,7 +3,7 @@ import { BeeIllustration, Logo } from "./Logo";
 
 const COLS = [
   { title: "Read", links: [["Explore", "/explore"], ["Rent a book", "/explore?mode=rent"], ["Textbooks", "/explore?group=Education"], ["New arrivals", "/explore?sort=new"]] },
-  { title: "Sell", links: [["Sell a book", "/sell"], ["My listings", "/sell/listings"], ["How verification works", "/how-it-works#verify"]] },
+  { title: "Sell", links: [["Sell a book", "/sell"], ["My listings", "/sell/listings"], ["Earnings", "/sell/earnings"], ["How verification works", "/how-it-works#verify"]] },
   { title: "Account", links: [["Library", "/library"], ["Orders", "/profile#orders"], ["Profile", "/profile"]] },
   { title: "Help", links: [["How it works", "/how-it-works"], ["Refunds & rentals", "/legal/refunds"], ["Contact us", "/contact"], ["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]] },
 ] as const;

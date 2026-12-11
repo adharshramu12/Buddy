@@ -1,5 +1,5 @@
 {
-  "settings": { "deliveryFee": 40, "freeDeliveryOver": 599, "platformFeeRate": 0, "sellerCommissionRate": 0.3 },
+  "settings": { "deliveryFee": 40, "freeDeliveryOver": 599, "platformFeeRate": 0, "sellerCommissionRate": 0.3, "rentalCommissionRate": 0.3 },
   "categories": [
     { "slug": "general-fiction", "name": "General Fiction", "group": "Fiction" },
     { "slug": "literary-fiction", "name": "Literary Fiction", "group": "Fiction" },

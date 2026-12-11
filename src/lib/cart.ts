@@ -16,6 +16,7 @@ export interface CartLine {
   deposit: number | null;
   condition: number | null;
   photo: string | null;
+  isbn?: string | null;
 }
 
 interface CartState {
