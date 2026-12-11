@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { BeeIllustration, Logo } from "./Logo";
 
-/** The studio that designed and built the site. NEXT_PUBLIC_BUILT_BY_URL is its website. */
-const BUILT_BY_URL = process.env.NEXT_PUBLIC_BUILT_BY_URL || null;
+/** The studio that designed and built the site. NEXT_PUBLIC_BUILT_BY_URL can override its website. */
+const BUILT_BY_URL = process.env.NEXT_PUBLIC_BUILT_BY_URL || "https://arvatalksacademy.com";
 
 function BuiltBy() {
   const inner = (
