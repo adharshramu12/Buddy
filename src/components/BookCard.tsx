@@ -39,7 +39,7 @@ export function BookCard({ l }: { l: Listing }) {
           <Cover id={l.id} title={l.title} author={l.author} photo={l.photos[0]} isbn={l.isbn} />
         </div>
         {l.verifiedCondition && (
-          <span className="absolute right-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[0.65rem] font-medium backdrop-blur">{l.verifiedCondition}/10</span>
+          <span className="absolute right-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[0.65rem] font-medium">{l.verifiedCondition}/10</span>
         )}
       </div>
       <div className="px-2 pb-2 pt-3.5">

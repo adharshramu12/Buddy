@@ -10,20 +10,21 @@ gsap.registerPlugin(ScrollTrigger);
 /** Lenis inertia scrolling, driven by GSAP's ticker so ScrollTrigger stays in lockstep. */
 export function SmoothScroll() {
   useEffect(() => {
-    // Re-measure triggers once webfonts and the tall pinned hero have settled.
-    const refresh = () => ScrollTrigger.refresh();
-    document.fonts?.ready.then(refresh);
-    window.addEventListener("load", refresh);
-    const t = window.setTimeout(refresh, 800);
+    // Re-measure triggers once, after the page and its webfonts have loaded. Each refresh
+    // re-lays-out the whole page, so it shouldn't run three times during startup.
+    let cancelled = false;
+    const loaded = document.readyState === "complete" ? Promise.resolve() : new Promise((r) => window.addEventListener("load", r, { once: true }));
+    Promise.all([loaded, document.fonts?.ready]).then(() => !cancelled && ScrollTrigger.refresh());
     return () => {
-      window.removeEventListener("load", refresh);
-      window.clearTimeout(t);
+      cancelled = true;
     };
   }, []);
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const lenis = new Lenis({ duration: 1.1, easing: (t) => 1 - Math.pow(1 - t, 4), smoothWheel: true });
+    // Light smoothing that follows the wheel closely. A long glide (it was 1.1 s) feels like the
+    // page is lagging behind your hand. Touch screens keep their native scrolling.
+    const lenis = new Lenis({ lerp: 0.18, wheelMultiplier: 1, smoothWheel: true, syncTouch: false });
     lenis.on("scroll", ScrollTrigger.update);
     const tick = (time: number) => lenis.raf(time * 1000);
     gsap.ticker.add(tick);

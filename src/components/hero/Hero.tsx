@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -33,6 +33,19 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
   const wrap = useRef<HTMLElement>(null);
   const [progress] = useState(() => ({ current: 0 })); // mutable box shared with the WebGL loop
   const compact = useCompact();
+  // The 3D scene (three.js, ~540 KB) waits until the page is interactive and the browser is idle,
+  // so it never competes with the first taps and scrolls.
+  const [show3D, setShow3D] = useState(false);
+  useEffect(() => {
+    if (compact) return;
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => setShow3D(true), { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => setShow3D(true), 400);
+    return () => window.clearTimeout(id);
+  }, [compact]);
 
   useGSAP(
     () => {
@@ -75,7 +88,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
         {/* below lg the scene gets its own box above the copy so they never collide */}
         {!compact && (
           <div className="absolute inset-x-0 top-14 h-[28%] max-h-[300px] watch:hidden short:hidden lg:inset-0 lg:max-h-none lg:top-0 lg:h-auto">
-            <HeroScene books={books} progress={progress} />
+            {show3D && <HeroScene books={books} progress={progress} />}
           </div>
         )}
 
@@ -105,7 +118,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
                 >
                   Browse {stats.listings} books <ArrowIcon width={16} height={16} />
                 </Link>
-                <Link href="/sell" className="inline-flex h-11 items-center rounded-full border border-honey/70 bg-white/70 px-5 text-[0.88rem] sm:h-12 sm:px-6 sm:text-[0.92rem] font-medium backdrop-blur transition hover:border-honey-deep">
+                <Link href="/sell" className="inline-flex h-11 items-center rounded-full border border-honey/70 bg-white/85 px-5 text-[0.88rem] sm:h-12 sm:px-6 sm:text-[0.92rem] font-medium transition hover:border-honey-deep">
                   Sell your books
                 </Link>
               </div>

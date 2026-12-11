@@ -30,7 +30,7 @@ export function SaveButton({ id, title, variant = "chip", className }: { id: str
       className={clsx(
         "inline-flex items-center justify-center transition-colors",
         variant === "icon"
-          ? "h-9 w-9 rounded-full bg-white/90 shadow-sm backdrop-blur hover:bg-white"
+          ? "h-9 w-9 rounded-full bg-white/90 shadow-sm hover:bg-white"
           : "h-10 gap-2 rounded-full border border-line bg-white px-4 text-sm hover:border-ink/30",
         on ? "text-rust" : "text-ink-soft",
         className,

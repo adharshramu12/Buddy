@@ -48,16 +48,31 @@ function tex(canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
   return t;
 }
 
+/* One small noise tile, made once and laid over every cover as a pattern. Reading and
+   rewriting each cover's pixels instead cost ~4 million random() calls on page load. */
+let noiseTile: HTMLCanvasElement | null = null;
 function grain(ctx: CanvasRenderingContext2D, w: number, h: number, amount = 10) {
-  const img = ctx.getImageData(0, 0, w, h);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * amount;
-    img.data[i] += n;
-    img.data[i + 1] += n;
-    img.data[i + 2] += n;
+  if (!noiseTile) {
+    noiseTile = document.createElement("canvas");
+    noiseTile.width = noiseTile.height = 96;
+    const n = noiseTile.getContext("2d")!;
+    const img = n.createImageData(96, 96);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 128 + (Math.random() - 0.5) * 255;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    n.putImageData(img, 0, 0);
   }
-  ctx.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = Math.min(0.12, amount / 110);
+  ctx.fillStyle = ctx.createPattern(noiseTile, "repeat")!;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 }
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 function drawCover(b: HeroBook, serif: string, sans: string) {
   const W = 512, H = 768;
@@ -413,7 +428,8 @@ function Scene({ books, progress }: Props) {
     const items: Item[] = [];
     const disposables: { dispose: () => void }[] = [pagesV, pagesH];
 
-    const build = () => {
+    let ready = false; // nothing is drawn until every book is built and its shaders compiled
+    const build = async () => {
       const list = books.slice(0, SCATTER.length);
       const dims = list.map((b, i) => {
         const h = 1.9 + ((i * 37) % 5) * 0.07;
@@ -425,7 +441,9 @@ function Scene({ books, progress }: Props) {
       const shelfWidth = dims.reduce((s, d) => s + d.d + gap, 0);
       let cursor = -shelfWidth / 2;
 
-      list.forEach((b, i) => {
+      for (const [i, b] of list.entries()) {
+        await nextFrame(); // one book per frame keeps each frame short
+        if (disposed) return;
         const { w, h, d } = dims[i];
         const geo = new THREE.BoxGeometry(w, h, d);
         const cover = tex(drawCover(b, serif, sans), renderer);
@@ -439,6 +457,8 @@ function Scene({ books, progress }: Props) {
         mesh.receiveShadow = true;
         group.add(mesh);
         disposables.push(geo, cover, spine, ...mats);
+        renderer.initTexture(cover); // upload now, not all at once on the first render
+        renderer.initTexture(spine);
 
         const s = SCATTER[i];
         const lean = i === list.length - 1 ? 0.2 : 0;
@@ -453,15 +473,19 @@ function Scene({ books, progress }: Props) {
           lift: 0,
           h,
         });
-      });
+      }
+      // Compile every shader before the first frame (in parallel where the GPU driver allows).
+      await renderer.compileAsync(scene, camera).catch(() => undefined);
     };
 
     // Wait for webfonts so the canvas covers use Playfair & Inter.
     Promise.all([document.fonts.load(`500 40px ${serif}`), document.fonts.load(`600 16px ${sans}`)])
       .catch(() => null)
+      .then(() => (disposed ? undefined : build()))
       .then(() => {
         if (disposed) return;
-        build();
+        ready = true;
+        clock.start(); // the intro animation starts when the books first appear
         renderer.domElement.style.opacity = "1";
       });
 
@@ -527,7 +551,7 @@ function Scene({ books, progress }: Props) {
     el.addEventListener("click", onClick);
 
     /* --------------------------------------------- loop */
-    const clock = new THREE.Clock();
+    const clock = new THREE.Clock(false);
     const tmpQ1 = new THREE.Quaternion();
     const tmpQ2 = new THREE.Quaternion();
     const tmpE = new THREE.Euler();
@@ -550,7 +574,7 @@ function Scene({ books, progress }: Props) {
 
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      if (!visible || document.hidden) return; // off-screen or background tab: no GPU work
+      if (!ready || !visible || document.hidden) return; // not built yet, off-screen or background tab: no GPU work
       // Cap at 60 fps: 120 Hz screens would otherwise render twice as much for no visible gain.
       const dt = now - lastFrame;
       if (dt < FRAME - 2) return;
