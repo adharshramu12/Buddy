@@ -92,13 +92,13 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
           </div>
         )}
 
-        <div data-copy-a className="pointer-events-none relative z-10 flex h-full items-end pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-[7vh] lg:items-center lg:pb-0 watch:h-auto watch:pb-24 watch:pt-20 short:h-auto short:items-start short:pb-12 short:pt-20">
+        <div data-copy-a className="pointer-events-none relative z-10 flex h-full items-end pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-[7vh] lg:items-center lg:pb-0 lg:pt-16 watch:h-auto watch:pb-24 watch:pt-20 short:h-auto short:items-start short:pb-12 short:pt-20">
           <div className="shell">
             <div className="max-w-[34rem]">
-              <p data-fade className="eyebrow mb-6">
+              <p data-fade className="eyebrow mb-4 lg:mb-[min(1.5rem,2.5vh)]">
                 Buy · Rent · Sell — Vijayawada
               </p>
-              <h1 className="display text-[clamp(2.9rem,8.4vw,8.5rem)]">
+              <h1 className="display text-[clamp(2.9rem,min(8.4vw,12.5vh),8.5rem)]">
                 {HEADLINE.map((w, i) => (
                   <span key={w} className="mr-[0.22em] inline-block overflow-hidden pb-[0.08em] align-top last:mr-0">
                     <span data-word className={`inline-block ${i === 2 ? "italic text-honey-deep" : ""}`}>
@@ -107,11 +107,11 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: { listings: n
                   </span>
                 ))}
               </h1>
-              <p data-fade className="mt-4 max-w-[27rem] text-[1rem] leading-relaxed text-ink-soft sm:mt-6 sm:text-[1.1rem]">
-                Second-hand books, checked by hand and delivered by us. Own one from {`₹${stats.cheapest}`}, borrow one for a fortnight, or let the ones on
-                your shelf find their next reader.
+              <p data-fade className="mt-4 max-w-[27rem] text-[1rem] leading-relaxed text-ink-soft sm:mt-6 sm:text-[1.1rem] lg:mt-[min(1.5rem,2.5vh)]">
+                Verified second-hand books at fair prices, delivered to your door. Own one from {`₹${stats.cheapest}`}, rent one with a refundable
+                deposit, or let us pick up the ones on your shelf.
               </p>
-              <div data-fade className="pointer-events-auto mt-7 flex flex-wrap gap-2.5 sm:mt-9 sm:gap-3">
+              <div data-fade className="pointer-events-auto mt-7 flex flex-wrap gap-2.5 sm:mt-9 sm:gap-3 lg:mt-[min(2.25rem,4vh)]">
                 <Link
                   href="/explore"
                   className="inline-flex h-11 items-center gap-2 rounded-full bg-honey px-5 text-[0.88rem] sm:h-12 sm:px-6 sm:text-[0.92rem] font-medium text-ink shadow-[0_1px_0_rgba(255,255,255,.6)_inset,0_10px_24px_-10px_rgba(200,154,31,.8)] transition hover:bg-[#f5d264]"

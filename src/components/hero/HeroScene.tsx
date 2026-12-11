@@ -359,13 +359,17 @@ function Scene({ books, progress }: Props) {
     let raf = 0;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: phone ? "low-power" : "high-performance" });
-    let pixelRatio = Math.min(window.devicePixelRatio, phone ? 1.25 : 1.5);
+    // The canvas covers the whole window, so every extra pixel is paid for each frame. Upscaled laptop screens
+    // (125–150% Windows scaling) render at 1x; true retina screens at 1.5x so cover text stays crisp.
+    const dpr = window.devicePixelRatio || 1;
+    let pixelRatio = phone ? Math.min(dpr, 1.25) : dpr >= 2 ? 1.5 : 1;
     renderer.setPixelRatio(pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // softened via shadow.radius; much cheaper than PCFSoft
+    renderer.shadowMap.autoUpdate = false; // re-rendered every other frame in the loop
     el.appendChild(renderer.domElement);
     renderer.domElement.style.opacity = "0";
     renderer.domElement.style.transition = "opacity 1.2s ease";
@@ -564,6 +568,9 @@ function Scene({ books, progress }: Props) {
     let meshes: THREE.Object3D[] = [];
     // Frame pacing + adaptive quality.
     const FRAME = 1000 / 60;
+    const IDLE_FRAME = 1000 / 30; // when only the gentle float is moving, half the frames look the same
+    let frameNo = 0;
+    let lastP = -1;
     let lastFrame = 0;
     let slowFrames = 0;
     let sampled = 0;
@@ -578,9 +585,21 @@ function Scene({ books, progress }: Props) {
       // Cap at 60 fps: 120 Hz screens would otherwise render twice as much for no visible gain.
       const dt = now - lastFrame;
       if (dt < FRAME - 2) return;
+      const t0 = clock.getElapsedTime();
+      const busy =
+        t0 < 2.2 || // intro
+        Math.abs(progress.current - lastP) > 1e-4 || // scrolling
+        pointerMoved ||
+        hovered !== null ||
+        items.some((it) => it.lift > 0.01) ||
+        Math.abs(pointer.x * 0.22 - rig.rotation.y) > 0.002 ||
+        Math.abs(-pointer.y * 0.12 - rig.rotation.x) > 0.002;
+      if (!busy && dt < IDLE_FRAME - 2) return;
       lastFrame = now;
+      lastP = progress.current;
+      frameNo++;
       // If this device can't keep up (most of 90 frames > 24 ms), drop resolution and shadows once.
-      if (!degraded && items.length && dt < 200) {
+      if (!degraded && busy && items.length && dt < 200) {
         sampled++;
         if (dt > 24) slowFrames++;
         if (sampled === 90) {
@@ -671,6 +690,7 @@ function Scene({ books, progress }: Props) {
         it.mesh.scale.setScalar(0.6 + 0.4 * k);
       });
 
+      if (renderer.shadowMap.enabled && (frameNo % 2 === 0 || frameNo < 3)) renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
     };
     raf = requestAnimationFrame(loop);
