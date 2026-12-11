@@ -1,8 +1,36 @@
 import Link from "next/link";
 import { BeeIllustration, Logo } from "./Logo";
 
-/** The studio that built the site. Set NEXT_PUBLIC_BUILT_BY_URL to link it. */
+/** The studio that designed and built the site. NEXT_PUBLIC_BUILT_BY_URL is its website. */
 const BUILT_BY_URL = process.env.NEXT_PUBLIC_BUILT_BY_URL || null;
+
+function BuiltBy() {
+  const inner = (
+    <>
+      <span className="text-ink-soft">Designed &amp; built by</span>
+      <span className="font-semibold text-ink">Arva Talks Academy</span>
+      {BUILT_BY_URL && (
+        <svg viewBox="0 0 16 16" className="h-3 w-3 text-ink" aria-hidden="true">
+          <path d="M6 3h7v7M13 3L4 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+    </>
+  );
+  const cls = "inline-flex items-center gap-1.5 rounded-full border border-dashed border-honey-deep/70 bg-butter px-3.5 py-1.5 text-[0.78rem]";
+  return BUILT_BY_URL ? (
+    <a
+      href={BUILT_BY_URL}
+      target="_blank"
+      rel="noopener"
+      aria-label="Designed and built by Arva Talks Academy (opens their website in a new tab)"
+      className={`${cls} transition hover:bg-honey hover:shadow-[var(--shadow-soft)]`}
+    >
+      {inner}
+    </a>
+  ) : (
+    <span className={cls}>{inner}</span>
+  );
+}
 
 const COLS = [
   { title: "Read", links: [["Explore", "/explore"], ["Rent a book", "/explore?mode=rent"], ["Textbooks", "/explore?group=Education"], ["New arrivals", "/explore?sort=new"]] },
@@ -39,15 +67,9 @@ export function Footer() {
       </div>
       <div className="shell flex flex-col justify-between gap-2 border-t border-dashed border-honey/60 py-6 text-xs text-mute sm:flex-row">
         <span>© {new Date().getFullYear()} Book Bee. Every book deserves another reader.</span>
-        <span>
-          Made in Vijayawada · Site by{" "}
-          {BUILT_BY_URL ? (
-            <a href={BUILT_BY_URL} target="_blank" rel="noopener" className="underline decoration-honey/70 underline-offset-2 hover:text-ink">
-              Arva Talks
-            </a>
-          ) : (
-            "Arva Talks"
-          )}
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span>Made in Vijayawada</span>
+          <BuiltBy />
         </span>
       </div>
     </footer>
