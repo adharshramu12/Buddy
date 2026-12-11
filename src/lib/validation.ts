@@ -12,44 +12,105 @@ const rupees = z.coerce.number().int("Use whole rupees.").min(1, "Must be at lea
 
 export const uuid = z.uuid({ message: "Unknown item." });
 
-export const listingSchema = z
-  .object({
-    title: text(300).min(1, "Add the book's title."),
-    author: text(200).min(1, "Add the author."),
-    isbn: text(17)
-      .refine((v) => v === "" || /^[0-9Xx-]{10,17}$/.test(v), "That ISBN doesn't look right. Use 10 or 13 digits.")
-      .default(""),
-    category: text(60).min(1, "Choose a category."),
-    description: text(600).default(""),
-    mode: z.enum(["buy", "rent", "both"]),
-    price: rupees.nullable(),
-    rentalFee: rupees.nullable(),
-    rentalDays: z.coerce.number().int().min(3, "Rental duration should be at least 3 days.").max(365, "Keep rentals under a year.").nullable(),
-    deposit: z.coerce.number().int().min(0, "Deposit can't be negative.").max(100000).nullable(),
-    condition: z.coerce.number().int().min(1, "Rate the condition from 1 to 10.").max(10, "Rate the condition from 1 to 10."),
-    conditionNotes: text(400).default(""),
-    photos: z.array(z.url().max(1000)).min(1, "Add at least one photo.").max(6, "Up to 6 photos."),
-  })
-  .superRefine((v, ctx) => {
-    if (v.mode !== "rent" && v.price === null) ctx.addIssue({ code: "custom", message: "Set a selling price.", path: ["price"] });
-    if (v.mode !== "buy") {
-      if (v.rentalFee === null) ctx.addIssue({ code: "custom", message: "Set a rental fee.", path: ["rentalFee"] });
-      if (v.rentalDays === null) ctx.addIssue({ code: "custom", message: "Set the rental duration.", path: ["rentalDays"] });
-      if (v.deposit === null) ctx.addIssue({ code: "custom", message: "Set a refundable deposit.", path: ["deposit"] });
-    }
-  });
-export type ListingInput = z.input<typeof listingSchema>;
+/* ------------------------------------------------------------------ listings */
 
-export const resubmitSchema = z.object({
+/**
+ * The 10 photos every seller takes. Order and keys must match submit_listing_v2() in
+ * supabase/migrations/20261211000700_listing_quality.sql.
+ */
+export const PHOTO_SLOTS = [
+  { key: "front", label: "Front cover", hint: "The whole cover, straight on" },
+  { key: "back", label: "Back cover", hint: "Barcode and blurb visible" },
+  { key: "spine", label: "Spine", hint: "Shows creases and wear" },
+  { key: "edges", label: "Page edges", hint: "Closed, from the side: shows stains and yellowing" },
+  { key: "first_page", label: "First page", hint: "Inside the front cover" },
+  { key: "copyright", label: "Edition page", hint: "The copyright and edition details" },
+  { key: "middle", label: "A middle page", hint: "Open it about halfway" },
+  { key: "last_page", label: "Last page", hint: "Inside the back cover" },
+  { key: "damage", label: "Marks or damage", hint: "Close-up of any tear, writing or stain (any page if none)" },
+  { key: "open_flat", label: "Open flat", hint: "Open, from above: shows the binding" },
+] as const;
+export type PhotoSlot = (typeof PHOTO_SLOTS)[number]["key"];
+const slotKeys = PHOTO_SLOTS.map((s) => s.key) as [PhotoSlot, ...PhotoSlot[]];
+
+/** Uploads live at "<user id>/<random id>.<ext>" in the private listing-photos bucket. */
+export const PHOTO_PATH = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/;
+const photoPath = z.string().regex(PHOTO_PATH, "Please upload the photos again.");
+
+/** The seller's declaration. Must match valid_condition_report() in the database. */
+export const conditionReportSchema = z.object({
+  pages_complete: z.literal(true, { error: "Books with missing pages can't be listed on Book Bee." }),
+  torn_pages: z.enum(["none", "few", "many"], { error: "Tell us about torn pages." }),
+  writing: z.enum(["none", "some", "heavy"], { error: "Tell us about writing or highlighting." }),
+  binding: z.enum(["tight", "loose", "broken"], { error: "Tell us how the binding holds up." }),
+  cover: z.enum(["clean", "worn", "damaged"], { error: "Tell us about the cover." }),
+  water_damage: z.boolean({ error: "Tell us about water damage." }),
+  stains_or_smell: z.boolean({ error: "Tell us about stains or smell." }),
+  honesty_confirmed: z.literal(true, { error: "Please confirm the checklist is accurate." }),
+});
+export type ConditionReport = z.infer<typeof conditionReportSchema>;
+
+const terms = {
   mode: z.enum(["buy", "rent", "both"]),
   price: rupees.nullable(),
   rentalFee: rupees.nullable(),
-  rentalDays: z.coerce.number().int().min(3).max(365).nullable(),
-  deposit: z.coerce.number().int().min(0).max(100000).nullable(),
-  condition: z.coerce.number().int().min(1).max(10),
+  rentalDays: z.coerce.number().int().min(3, "Rental duration should be at least 3 days.").max(365, "Keep rentals under a year.").nullable(),
+  deposit: z.coerce.number().int().min(0, "Deposit can't be negative.").max(100000).nullable(),
+  condition: z.coerce.number().int().min(1, "Rate the condition from 1 to 10.").max(10, "Rate the condition from 1 to 10."),
   conditionNotes: text(400).default(""),
-});
+};
 
+function termsComplete(v: { mode: string; price: number | null; rentalFee: number | null; rentalDays: number | null; deposit: number | null }, ctx: z.RefinementCtx) {
+  if (v.mode !== "rent" && v.price === null) ctx.addIssue({ code: "custom", message: "Set a selling price.", path: ["price"] });
+  if (v.mode !== "buy") {
+    if (v.rentalFee === null) ctx.addIssue({ code: "custom", message: "Set a rental fee.", path: ["rentalFee"] });
+    if (v.rentalDays === null) ctx.addIssue({ code: "custom", message: "Set the rental duration.", path: ["rentalDays"] });
+    if (v.deposit === null) ctx.addIssue({ code: "custom", message: "Set a refundable deposit.", path: ["deposit"] });
+  }
+}
+
+const bookDetails = {
+  title: text(300).min(1, "Add the book's title."),
+  author: text(200).min(1, "Add the author."),
+  isbn: text(17)
+    .refine((v) => v === "" || /^[0-9Xx-]{10,17}$/.test(v), "That ISBN doesn't look right. Use 10 or 13 digits.")
+    .default(""),
+  category: text(60).min(1, "Choose a category."),
+  description: text(600).default(""),
+};
+
+/** A reader selling their copy: all 10 guided photos and a full condition declaration. */
+export const listingSchema = z
+  .object({
+    ...bookDetails,
+    ...terms,
+    conditionReport: conditionReportSchema,
+    photos: z
+      .array(z.object({ slot: z.enum(slotKeys), path: photoPath }))
+      .length(PHOTO_SLOTS.length, `Add all ${PHOTO_SLOTS.length} photos of the book.`)
+      .refine((ps) => new Set(ps.map((p) => p.slot)).size === ps.length, "Each photo spot needs its own photo."),
+  })
+  .superRefine(termsComplete);
+export type ListingInput = z.input<typeof listingSchema>;
+
+/** Book Bee's own stock, bought offline and inspected in hand by staff. */
+export const houseStockSchema = z
+  .object({
+    ...bookDetails,
+    ...terms,
+    conditionReport: conditionReportSchema,
+    photos: z
+      .array(z.object({ slot: z.enum(slotKeys).optional(), path: photoPath }))
+      .min(4, "Add at least 4 photos.")
+      .max(10, "Up to 10 photos."),
+    cost: z.coerce.number().min(0, "Cost can't be negative.").max(100000).nullable().default(null),
+    acquiredFrom: text(120).default(""),
+    notes: text(500).default(""),
+  })
+  .superRefine(termsComplete);
+export type HouseStockInput = z.input<typeof houseStockSchema>;
+
+export const resubmitSchema = z.object({ ...terms, conditionReport: conditionReportSchema.optional() }).superRefine(termsComplete);
 /** Strips spaces/dashes, then only a real "+91"/"91" country code or a trunk "0" — never arbitrary leading digits. */
 export function normaliseMobile(raw: string) {
   let d = raw.replace(/\D/g, "");

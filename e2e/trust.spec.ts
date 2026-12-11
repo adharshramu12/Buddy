@@ -48,4 +48,20 @@ test.describe("saved books, reports and platform health", () => {
     const res = await request.get("/api/account/export");
     expect([401]).toContain(res.status());
   });
+
+  test("listing photos are only served through the guarded route", async ({ request }) => {
+    // Malformed or path-traversal requests never reach storage.
+    for (const bad of ["/api/photos/../../etc/passwd", "/api/photos/abc.jpg", "/api/photos/x/y.svg"]) {
+      expect((await request.get(bad)).status()).toBe(404);
+    }
+    // A well-formed path the visitor isn't allowed to see looks exactly like a missing one.
+    const hidden = await request.get("/api/photos/00000000-0000-4000-8000-000000000000/00000000-0000-4000-8000-000000000001.webp");
+    expect(hidden.status()).toBe(404);
+    expect(hidden.headers()["cache-control"]).toContain("no-store");
+  });
+
+  test("adding Book Bee stock is staff-only", async ({ page }) => {
+    await page.goto("/admin/stock");
+    await expect(page).toHaveURL(/\/login/);
+  });
 });

@@ -12,6 +12,7 @@ const ITEMS = [
   { href: "/admin/payouts", label: "Payouts", key: "payouts" },
   { href: "/admin/reports", label: "Reports", key: "reports" },
   { href: "/admin/listings", label: "Listings", key: null },
+  { href: "/admin/stock", label: "Add stock", key: null },
   { href: "/admin/users", label: "Users", key: null },
   { href: "/admin/activity", label: "Activity log", key: null },
   { href: "/admin/settings", label: "Settings", key: null },

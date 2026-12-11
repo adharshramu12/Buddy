@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/admin";
 import { bustCatalog } from "@/lib/upstash";
+import { houseStockSchema, type HouseStockInput } from "@/lib/validation";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -121,4 +122,34 @@ export async function updateSettings(_: unknown, form: FormData): Promise<Result
   }
   const { error } = await supabase.from("platform_settings").update(row).eq("id", 1);
   return done(error);
+}
+
+/** Books Book Bee bought offline: checked in hand, so they go straight onto the shelf. */
+export async function addHouseStock(input: HouseStockInput): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const { supabase, user } = await requireStaff();
+  const parsed = houseStockSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form." };
+  const i = parsed.data;
+  if (!i.photos.every((p) => p.path.startsWith(`${user.id}/`))) return { ok: false, error: "Please upload the photos again." };
+  const { data, error } = await supabase.rpc("add_house_stock", {
+    p_title: i.title,
+    p_author: i.author,
+    p_isbn: i.isbn,
+    p_category: i.category,
+    p_description: i.description,
+    p_mode: i.mode,
+    p_price: i.mode === "rent" ? null : i.price,
+    p_rental_fee: i.mode === "buy" ? null : i.rentalFee,
+    p_rental_days: i.mode === "buy" ? null : i.rentalDays,
+    p_deposit: i.mode === "buy" ? null : i.deposit,
+    p_condition: i.condition,
+    p_condition_notes: i.conditionNotes,
+    p_condition_report: i.conditionReport,
+    p_photos: i.photos,
+    p_cost: i.cost,
+    p_acquired_from: i.acquiredFrom,
+    p_notes: i.notes,
+  });
+  const r = await done(error);
+  return r.ok ? { ok: true, id: data as string } : r;
 }

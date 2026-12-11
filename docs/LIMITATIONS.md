@@ -7,7 +7,7 @@ Last reviewed: 11 December 2026. Ordered by risk to users and the business.
 
 | # | Limitation | Why it matters | Status / what to do |
 |---|---|---|---|
-| 1 | **SQL migrations 0400, 0500 and 0600 not run** | Until 0500 runs, every visitor can read every profile's name and phone through the API. Until 0400 runs, there are no database rate limits or fuzzy search. Reports and account deletion need 0600. | 🔧 Run `supabase/migrations/20261211000400_hardening.sql`, then `…0500…`, then `…0600…` in the Supabase SQL editor. |
+| 1 | **SQL migrations 0400–0700 not run** | Confirmed on 11 Dec 2026 with `node scripts/stranger-probe.mjs`: a signed-out visitor can read every profile's name, city, role and interests (and any phone added later) until 0500 runs. Until 0700 runs, photos of books under review are public and sellers can still submit with one photo and no checklist. Until 0400 runs, there are no database rate limits or fuzzy search. Reports and account deletion need 0600. | 🔧 Run `…0400_hardening.sql`, `…0500…`, `…0600…`, then `…0700_listing_quality.sql` in that order in the Supabase SQL editor, then re-run `node scripts/stranger-probe.mjs`. Every line should say "blocked". |
 | 2 | **Leaked `sb_secret_` key** | It was pasted in chat and gives full database access, bypassing all security. | 🔧 Supabase → Settings → API Keys → revoke it and create a new one only if a server ever needs it. |
 | 3 | **No online payments** | Orders are cash or manual UPI, and `confirm_payment` is run by staff. That doesn't scale and is error-prone. | 🔧 Razorpay account (KYC). Webhook → `confirm_payment`. |
 | 4 | **Auth emails use Supabase's built-in sender** | It's limited to a few emails an hour, and its messages often land in spam. New users can't confirm. | 🔧 Custom SMTP (Resend, Zoho or AWS SES) in Supabase → Auth → SMTP. |
@@ -23,7 +23,10 @@ Last reviewed: 11 December 2026. Ordered by risk to users and the business.
 | 9 | ~~Users couldn't flag bad listings~~ | ✅ "Report this listing" on every book. Staff queue at `/admin/reports` with take-down/dismiss. Reporters are anonymous to sellers. Needs 0600. |
 | 10 | No ID/phone verification for sellers | 🔧 Phone OTP via Supabase (needs an SMS provider such as MSG91 or Twilio). |
 | 11 | No automated fraud signals (many accounts per device, rapid listing) | Later: velocity rules on top of the existing `rate_limits` table. |
-| 12 | Listing photos aren't scanned or watermarked | Later: an image moderation API, or a staff check during verification (today's process). |
+| 12 | ~~Seller photos were public and optional~~ | ✅ (needs 0700) Sellers take 10 guided photos and fill in a condition checklist with an honesty confirmation. Books with missing pages are refused. Photos sit in a private bucket: only the seller and staff see them until approval. Staff approve only after ticking "photos match" and "physical copy checked page by page". Photos are compressed and EXIF/GPS is stripped in the browser. |
+| 12a | Photos aren't scanned automatically | Later: an image moderation API and duplicate-photo detection across listings (today, the same uploaded file can't be reused, but a re-taken photo of someone else's book can). |
+| 12b | Rejected sellers can't replace photos | "Edit and resubmit" changes price and condition only. A seller needing new photos must submit a new listing. |
+| 12c | Book Bee's own stock | ✅ (needs 0700) `/admin/stock` adds books bought offline: live immediately, sold as "Book Bee", purchase cost kept staff-only, no seller payout. |
 
 ## 3. Reliability and operations
 

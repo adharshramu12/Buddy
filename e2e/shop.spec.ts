@@ -29,6 +29,8 @@ test.describe("storefront", () => {
     await page.goto("/explore?mode=rent");
     await page.locator('a[href^="/books/"]').first().click();
     await expect(page).toHaveURL(/\/books\//);
+    // First visits wait on the (free-tier, remote) database, so give the page time to stream in.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
 
     const rentTab = page.getByRole("tab", { name: "Rent it" });
     if (await rentTab.isVisible()) await rentTab.click();

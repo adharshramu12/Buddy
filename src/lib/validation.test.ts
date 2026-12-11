@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { addressSchema, cartLinesSchema, firstError, listingSchema, placeOrderSchema, reportSchema, reviewSchema } from "./validation";
+import { PHOTO_SLOTS, addressSchema, cartLinesSchema, firstError, houseStockSchema, listingSchema, placeOrderSchema, reportSchema, reviewSchema } from "./validation";
 import { isServiceablePin } from "./site";
 
-const photo = "https://x.supabase.co/storage/v1/object/public/listing-photos/u/1.jpg";
+const uid = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
+const pathFor = (i: number) => `${uid}/00000000-0000-4000-8000-${String(i).padStart(12, "0")}.webp`;
+const photos = PHOTO_SLOTS.map((s, i) => ({ slot: s.key, path: pathFor(i) }));
+const report = {
+  pages_complete: true,
+  torn_pages: "none",
+  writing: "some",
+  binding: "tight",
+  cover: "worn",
+  water_damage: false,
+  stains_or_smell: false,
+  honesty_confirmed: true,
+};
 const base = {
   title: "The Hobbit",
   author: "J. R. R. Tolkien",
@@ -16,7 +28,8 @@ const base = {
   deposit: null,
   condition: 8,
   conditionNotes: "",
-  photos: [photo],
+  conditionReport: report,
+  photos,
 };
 
 describe("listingSchema", () => {
@@ -39,6 +52,33 @@ describe("listingSchema", () => {
     expect(listingSchema.safeParse({ ...base, isbn: "abc" }).success).toBe(false);
     expect(listingSchema.safeParse({ ...base, condition: 11 }).success).toBe(false);
     expect(listingSchema.safeParse({ ...base, photos: [] }).success).toBe(false);
+  });
+
+  it("requires all 10 guided photos, one per spot, in the seller's private folder", () => {
+    expect(listingSchema.safeParse({ ...base, photos: photos.slice(0, 9) }).success).toBe(false);
+    const dupe = photos.map((p) => ({ ...p, slot: "front" }));
+    expect(listingSchema.safeParse({ ...base, photos: dupe }).success).toBe(false);
+    const publicUrl = photos.map((p, i) => (i === 0 ? { ...p, path: "https://evil.example/x.jpg" } : p));
+    expect(listingSchema.safeParse({ ...base, photos: publicUrl }).success).toBe(false);
+    const traversal = photos.map((p, i) => (i === 0 ? { ...p, path: `${uid}/../other/x.jpg` } : p));
+    expect(listingSchema.safeParse({ ...base, photos: traversal }).success).toBe(false);
+  });
+
+  it("requires a complete, confirmed condition declaration and refuses missing pages", () => {
+    expect(listingSchema.safeParse({ ...base, conditionReport: { ...report, honesty_confirmed: false } }).success).toBe(false);
+    const r = listingSchema.safeParse({ ...base, conditionReport: { ...report, pages_complete: false } });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(firstError(r.error)).toMatch(/missing pages/i);
+    const { torn_pages: _omit, ...partial } = report;
+    void _omit;
+    expect(listingSchema.safeParse({ ...base, conditionReport: partial }).success).toBe(false);
+  });
+
+  it("lets staff add house stock with 4 to 10 photos and an optional cost", () => {
+    const stock = { ...base, photos: photos.slice(0, 4), cost: 120, acquiredFrom: "Book fair", notes: "" };
+    expect(houseStockSchema.safeParse(stock).success).toBe(true);
+    expect(houseStockSchema.safeParse({ ...stock, photos: photos.slice(0, 3) }).success).toBe(false);
+    expect(houseStockSchema.safeParse({ ...stock, cost: -5 }).success).toBe(false);
   });
 
   it("rejects fractional or absurd prices", () => {

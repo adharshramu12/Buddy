@@ -5,35 +5,25 @@ import { useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
-import { getBrowserClient } from "@/lib/supabase/client";
-import { PHOTO_BUCKET } from "@/lib/supabase/env";
 import { lookupIsbn, submitListing, type IsbnInfo } from "@/app/actions";
+import { PHOTO_SLOTS, type ConditionReport } from "@/lib/validation";
 import { toast } from "sonner";
 import type { Category } from "@/lib/types";
 import { inr } from "@/lib/pricing";
 import { Cover } from "../Cover";
 import { Button } from "../ui";
-import { CameraIcon, CloseIcon } from "../Icons";
 import { ConditionPicker, PricingFields, pricingToNumbers, type PricingValue } from "./fields";
+import { PhotoSlots, isUploading, uploadedPhotos, type SlotPhotos } from "./PhotoSlots";
+import { ConditionChecklist, checklistComplete, type ChecklistValue } from "./ConditionChecklist";
 
 gsap.registerPlugin(useGSAP);
 
 const STEPS = ["Photos", "Details", "Condition", "Pricing", "Review"];
-const MAX_PHOTOS = 6;
-const MAX_BYTES = 5 * 1024 * 1024;
-const TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic"];
-
-interface Photo {
-  key: string;
-  preview: string;
-  url: string | null;
-  error?: string;
-}
 
 export function SellWizard({ categories, commission, rentalCommission }: { categories: Category[]; commission: number; rentalCommission?: number }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photos, setPhotos] = useState<SlotPhotos>({});
   const [d, setD] = useState({ title: "", author: "", isbn: "", category: "", description: "" });
   const [looking, setLooking] = useState(false);
   const [found, setFound] = useState<IsbnInfo | null>(null);
@@ -51,6 +41,7 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
   };
   const [condition, setCondition] = useState(8);
   const [notes, setNotes] = useState("");
+  const [report, setReport] = useState<ChecklistValue>({});
   const [p, setP] = useState<PricingValue>({ mode: "both", price: "", rentalFee: "", rentalDays: "14", deposit: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -60,39 +51,24 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
     gsap.fromTo(panel.current, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "expo.out" });
   }, [step]);
 
-  const upload = async (files: FileList | null) => {
-    if (!files) return;
-    const supabase = getBrowserClient();
-    if (!supabase) return setError("Connect Supabase to upload photos.");
-    const { data } = await supabase.auth.getUser();
-    if (!data.user) return setError("Please sign in again.");
-    const room = MAX_PHOTOS - photos.length;
-    for (const file of Array.from(files).slice(0, room)) {
-      const key = crypto.randomUUID();
-      const preview = URL.createObjectURL(file);
-      if (!TYPES.includes(file.type) || file.size > MAX_BYTES) {
-        setPhotos((ps) => [...ps, { key, preview, url: null, error: "JPG, PNG or WebP under 5 MB" }]);
-        continue;
-      }
-      setPhotos((ps) => [...ps, { key, preview, url: null }]);
-      const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-      const path = `${data.user.id}/${key}.${ext}`;
-      const { error: e } = await supabase.storage.from(PHOTO_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
-      const url = e ? null : supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
-      setPhotos((ps) => ps.map((x) => (x.key === key ? { ...x, url, error: e ? "Upload failed. Remove and try again." : undefined } : x)));
-    }
-  };
-
-  const ready = photos.filter((x) => x.url);
-  const uploading = photos.some((x) => !x.url && !x.error);
-
+  const ready = uploadedPhotos(photos);
+  const uploading = isUploading(photos);
+  const cover = photos.front?.preview;
   const stepError = (): string | null => {
-    if (step === 0) return ready.length ? (uploading ? "Wait for photos to finish uploading." : null) : "Add at least one clear photo of the book.";
+    if (step === 0) {
+      if (uploading) return "Wait for the photos to finish uploading.";
+      const missing = PHOTO_SLOTS.filter((s) => !photos[s.key]?.path);
+      if (missing.length) return `Add all ${PHOTO_SLOTS.length} photos. Still missing: ${missing.map((s) => s.label.toLowerCase()).join(", ")}.`;
+    }
     if (step === 1) {
       if (!d.title.trim()) return "Add the title.";
       if (!d.author.trim()) return "Add the author.";
       if (!d.category) return "Choose a category.";
       if (d.isbn && !/^[0-9Xx-]{10,17}$/.test(d.isbn.trim())) return "That ISBN doesn't look right.";
+    }
+    if (step === 2) {
+      if (report.pages_complete === false) return "Books with missing pages can't be listed.";
+      if (!checklistComplete(report)) return "Answer every question and confirm the checklist is accurate.";
     }
     if (step === 3) {
       const n = pricingToNumbers(p);
@@ -111,7 +87,7 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
   const submit = () =>
     start(async () => {
       setError(null);
-      const res = await submitListing({ ...d, ...pricingToNumbers(p), condition, conditionNotes: notes, photos: ready.map((x) => x.url!) } as Parameters<typeof submitListing>[0]);
+      const res = await submitListing({ ...d, ...pricingToNumbers(p), condition, conditionNotes: notes, conditionReport: report as ConditionReport, photos: ready });
       if (!res.ok) return setError(res.error);
       router.push(`/sell/listings?submitted=${res.data}`);
     });
@@ -145,37 +121,18 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
         {step === 0 && (
           <section>
             <h2 className="display text-3xl">Show us the book.</h2>
-            <p className="mt-2 text-ink-soft">Front cover, spine, back and any marks or damage. Honest photos get verified faster.</p>
-            <div className="mt-8 grid grid-cols-3 gap-3 sm:grid-cols-4">
-              {photos.map((ph) => (
-                <div key={ph.key} className="relative aspect-square overflow-hidden rounded-2xl bg-cream">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={ph.preview} alt="" className={clsx("h-full w-full object-cover", !ph.url && "opacity-50")} />
-                  {!ph.url && !ph.error && <span className="absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/60"><span className="block h-full w-1/2 animate-pulse bg-honey" /></span>}
-                  {ph.error && <span className="absolute inset-x-2 bottom-2 rounded-lg bg-rust/90 px-2 py-1 text-[0.65rem] text-paper">{ph.error}</span>}
-                  <button
-                    type="button"
-                    aria-label="Remove photo"
-                    onClick={() => setPhotos((ps) => ps.filter((x) => x.key !== ph.key))}
-                    className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-white/90"
-                  >
-                    <CloseIcon width={14} height={14} />
-                  </button>
-                </div>
-              ))}
-              {photos.length < MAX_PHOTOS && (
-                <label className="dashed grid aspect-square cursor-pointer place-items-center rounded-2xl text-center text-sm text-ink-soft transition hover:bg-cream/50">
-                  <span>
-                    <CameraIcon className="mx-auto mb-2" />
-                    Add photos
-                  </span>
-                  <input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => upload(e.target.files)} />
-                </label>
-              )}
+            <p className="mt-2 text-ink-soft">
+              Ten photos, one for each spot below. Good light, the whole book in frame. These are what Book Bee checks before anything goes live, and only
+              you and our team can see them until it&rsquo;s approved.
+            </p>
+            <p className="mt-3 text-sm text-mute">
+              {ready.length} of {PHOTO_SLOTS.length} added
+            </p>
+            <div className="mt-6">
+              <PhotoSlots value={photos} onChange={setPhotos} />
             </div>
           </section>
         )}
-
         {step === 1 && (
           <section>
             <h2 className="display text-3xl">What is it?</h2>
@@ -250,8 +207,12 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
         {step === 2 && (
           <section>
             <h2 className="display text-3xl">How has it been treated?</h2>
-            <p className="mt-2 text-ink-soft">Your rating out of 10. Book Bee checks the physical copy and sets the final verified score.</p>
+            <p className="mt-2 text-ink-soft">Be exact. Book Bee checks the physical copy against this before it&rsquo;s listed, and readers see the verified result.</p>
             <div className="mt-8">
+              <ConditionChecklist value={report} onChange={setReport} />
+            </div>
+            <div className="mt-8">
+              <span className="label">Overall, out of 10</span>
               <ConditionPicker value={condition} onChange={setCondition} />
             </div>
             <label className="mt-8 block">
@@ -275,13 +236,14 @@ export function SellWizard({ categories, commission, rentalCommission }: { categ
           <section>
             <h2 className="display text-3xl">Ready for verification.</h2>
             <div className="mt-8 grid gap-8 sm:grid-cols-[140px_1fr]">
-              <Cover id={d.title + d.author} title={d.title} author={d.author} photo={ready[0]?.url} />
+              <Cover id={d.title + d.author} title={d.title} author={d.author} photo={cover} />
               <dl className="grid content-start gap-3 text-sm">
                 <Row k="Title" v={d.title} />
                 <Row k="Author" v={d.author} />
                 <Row k="Category" v={categories.find((c) => c.slug === d.category)?.name ?? ""} />
                 <Row k="Your condition" v={`${condition}/10`} />
-                <Row k="Photos" v={String(ready.length)} />
+                <Row k="Photos" v={`${ready.length} of ${PHOTO_SLOTS.length}`} />
+                <Row k="Pages" v={report.pages_complete ? "All present" : "Not confirmed"} />
                 {n.price !== null && <Row k="Selling price" v={inr(n.price)} />}
                 {n.rentalFee !== null && <Row k="Rental" v={`${inr(n.rentalFee)} for ${n.rentalDays} days`} />}
                 {n.deposit !== null && <Row k="Refundable deposit" v={inr(n.deposit)} />}

@@ -13,6 +13,7 @@ import { ShieldIcon, StarIcon, TruckIcon, ReturnIcon } from "@/components/Icons"
 import { getListing, getListings } from "@/lib/data";
 import { getSessionUser } from "@/lib/supabase/server";
 import { fmtDate } from "@/lib/pricing";
+import { SITE_URL } from "@/lib/site";
 
 export async function generateMetadata({ params }: PageProps<"/books/[id]">): Promise<Metadata> {
   const l = await getListing((await params).id);
@@ -45,7 +46,7 @@ function BookJsonLd({ l }: { l: NonNullable<Awaited<ReturnType<typeof getListing
     ...(l.isbn ? { isbn: l.isbn } : {}),
     genre: l.categoryName,
     description: l.description || undefined,
-    image: l.photos[0] || undefined,
+    image: l.photos[0] ? new URL(l.photos[0], SITE_URL).href : undefined, // photos are served from /api/photos/…
     offers,
   };
   // JSON.stringify output is safe in a script tag once "<" is escaped.

@@ -139,11 +139,11 @@ export async function submitListing(input: ListingInput): Promise<Result<string>
   const i = parsed.data;
   const slow = await throttle(user!.id);
   if (slow) return slow;
-  // Photos must live in this seller's own folder of our bucket — never arbitrary URLs.
-  const own = `/storage/v1/object/public/listing-photos/${user!.id}/`;
-  if (!i.photos.every((p) => p.includes(own))) return { ok: false, error: "Please upload the photos again." };
+  // Photos must live in this seller's own folder of the private bucket. The database re-checks
+  // that every file exists, belongs to this seller and isn't reused from another listing.
+  if (!i.photos.every((p) => p.path.startsWith(`${user!.id}/`))) return { ok: false, error: "Please upload the photos again." };
 
-  const { data, error: e } = await supabase.rpc("submit_listing", {
+  const { data, error: e } = await supabase.rpc("submit_listing_v2", {
     p_title: i.title,
     p_author: i.author,
     p_isbn: i.isbn,
@@ -156,6 +156,7 @@ export async function submitListing(input: ListingInput): Promise<Result<string>
     p_deposit: i.mode === "buy" ? null : i.deposit,
     p_condition: i.condition,
     p_condition_notes: i.conditionNotes,
+    p_condition_report: i.conditionReport,
     p_photos: i.photos,
   });
   if (e) return dbError("submit_listing", e);
@@ -172,20 +173,18 @@ export async function resubmitListing(id: string, input: unknown): Promise<Resul
   const parsed = resubmitSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) };
   const i = parsed.data;
-  const { error: e1 } = await supabase
-    .from("listings")
-    .update({
-      mode: i.mode,
-      price: i.mode === "rent" ? null : i.price,
-      rental_fee: i.mode === "buy" ? null : i.rentalFee,
-      rental_days: i.mode === "buy" ? null : i.rentalDays,
-      deposit: i.mode === "buy" ? null : i.deposit,
-      seller_condition: i.condition,
-      condition_notes: i.conditionNotes,
-    })
-    .eq("id", id);
-  if (e1) return dbError("resubmit_update", e1);
-  const { error: e2 } = await supabase.rpc("resubmit_listing", { p_listing: id });
+  // Clients can't write the listings table directly: the database function checks ownership and status.
+  const { error: e2 } = await supabase.rpc("resubmit_listing_v2", {
+    p_listing: id,
+    p_mode: i.mode,
+    p_price: i.mode === "rent" ? null : i.price,
+    p_rental_fee: i.mode === "buy" ? null : i.rentalFee,
+    p_rental_days: i.mode === "buy" ? null : i.rentalDays,
+    p_deposit: i.mode === "buy" ? null : i.deposit,
+    p_condition: i.condition,
+    p_condition_notes: i.conditionNotes,
+    p_condition_report: i.conditionReport ?? null,
+  });
   if (e2) return dbError("resubmit_listing", e2);
   revalidatePath("/sell/listings");
   return { ok: true };

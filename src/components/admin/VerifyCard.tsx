@@ -8,10 +8,37 @@ import type { Listing } from "@/lib/types";
 import { fmtDate, inr } from "@/lib/pricing";
 import { Cover } from "../Cover";
 import { Button } from "../ui";
+import { PHOTO_SLOTS } from "@/lib/validation";
 
-export function VerifyCard({ l, commission }: { l: Listing; commission: number }) {
+export interface Evidence {
+  photos: { slot: string | null; src: string }[];
+  report: Partial<Record<string, string | boolean>>;
+}
+
+const slotLabel = (slot: string | null, i: number) => PHOTO_SLOTS.find((s) => s.key === slot)?.label ?? `Photo ${i + 1}`;
+
+/** Plain-language version of the seller's checklist; problems are flagged in red. */
+function declaration(r: Evidence["report"]): { label: string; bad: boolean }[] {
+  if (!r || r.honesty_confirmed === undefined) return [];
+  const torn = { none: "No torn pages", few: "1–3 small tears", many: "Many torn pages" } as Record<string, string>;
+  const writing = { none: "No writing", some: "Some writing/highlighting", heavy: "Heavy writing" } as Record<string, string>;
+  const binding = { tight: "Binding tight", loose: "Binding a bit loose", broken: "Binding broken" } as Record<string, string>;
+  const cover = { clean: "Cover clean", worn: "Cover edges worn", damaged: "Cover torn/creased" } as Record<string, string>;
+  return [
+    { label: r.pages_complete ? "All pages present" : "Pages missing", bad: !r.pages_complete },
+    { label: torn[String(r.torn_pages)] ?? "Tears: ?", bad: r.torn_pages !== "none" },
+    { label: writing[String(r.writing)] ?? "Writing: ?", bad: r.writing !== "none" },
+    { label: binding[String(r.binding)] ?? "Binding: ?", bad: r.binding !== "tight" },
+    { label: cover[String(r.cover)] ?? "Cover: ?", bad: r.cover !== "clean" },
+    { label: r.water_damage ? "Water damage" : "No water damage", bad: !!r.water_damage },
+    { label: r.stains_or_smell ? "Stains or smell" : "No stains or smell", bad: !!r.stains_or_smell },
+  ];
+}
+
+export function VerifyCard({ l, evidence, commission }: { l: Listing; evidence: Evidence; commission: number }) {
   const [condition, setCondition] = useState<number>(l.sellerCondition);
-  const [photosMatch, setPhotosMatch] = useState(true);
+  const [photosMatch, setPhotosMatch] = useState(false);
+  const [inspected, setInspected] = useState(false);
   const [priceFair, setPriceFair] = useState(true);
   const [notes, setNotes] = useState("");
   const [pending, start] = useTransition();
@@ -33,25 +60,29 @@ export function VerifyCard({ l, commission }: { l: Listing; commission: number }
     );
 
   return (
-    <article className="grid gap-6 rounded-2xl border border-line bg-[#fffef9] p-5 md:grid-cols-[minmax(0,220px)_1fr]">
+    <article className="grid gap-6 rounded-2xl border border-line bg-[#fffef9] p-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div>
-        <div className="grid grid-cols-3 gap-2">
-          {l.photos.length ? (
-            l.photos.map((src, i) => (
-              <a key={src} href={src} target="_blank" rel="noreferrer" className={clsx("block overflow-hidden rounded-lg bg-cream", i === 0 ? "col-span-3 aspect-[4/3]" : "aspect-square")}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt={`${l.title} photo ${i + 1}`} className="h-full w-full object-cover" />
-              </a>
-            ))
-          ) : (
-            <div className="col-span-3 mx-auto w-24">
-              <Cover id={l.id} title={l.title} author={l.author} isbn={l.isbn} size="sm" />
-            </div>
-          )}
-        </div>
-        <p className="mt-2 text-center text-xs text-mute">{l.photos.length} photo{l.photos.length === 1 ? "" : "s"} · tap to enlarge</p>
+        {evidence.photos.length ? (
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {evidence.photos.map((p, i) => (
+              <li key={p.src}>
+                <a href={p.src} target="_blank" rel="noreferrer" className="block aspect-[3/4] overflow-hidden rounded-lg bg-cream">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.src} alt={`${l.title}: ${slotLabel(p.slot, i)}`} className="h-full w-full object-cover" loading="lazy" />
+                </a>
+                <span className="mt-1 block truncate text-[0.7rem] text-ink-soft">{slotLabel(p.slot, i)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="mx-auto w-24">
+            <Cover id={l.id} title={l.title} author={l.author} isbn={l.isbn} size="sm" />
+          </div>
+        )}
+        <p className={clsx("mt-2 text-xs", evidence.photos.length < PHOTO_SLOTS.length ? "text-rust" : "text-mute")}>
+          {evidence.photos.length} of {PHOTO_SLOTS.length} photos · tap to open full size
+        </p>
       </div>
-
       <div className="min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -90,6 +121,15 @@ export function VerifyCard({ l, commission }: { l: Listing; commission: number }
             </div>
           )}
         </dl>
+        {declaration(evidence.report).length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-1.5 text-xs">
+            {declaration(evidence.report).map((d) => (
+              <li key={d.label} className={clsx("rounded-full px-2.5 py-1", d.bad ? "bg-rust/10 text-rust" : "bg-moss/10 text-moss")}>
+                {d.label}
+              </li>
+            ))}
+          </ul>
+        )}
         {(l.conditionNotes || l.description) && (
           <p className="mt-3 text-sm text-ink-soft">
             {l.conditionNotes && <span>“{l.conditionNotes}” </span>}
@@ -119,7 +159,11 @@ export function VerifyCard({ l, commission }: { l: Listing; commission: number }
         <div className="mt-4 flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={photosMatch} onChange={(e) => setPhotosMatch(e.target.checked)} className="h-4 w-4 accent-[#4e7b47]" />
-            Photos match the book
+            All photos match the declaration
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={inspected} onChange={(e) => setInspected(e.target.checked)} className="h-4 w-4 accent-[#4e7b47]" />
+            Physical copy checked page by page
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={priceFair} onChange={(e) => setPriceFair(e.target.checked)} className="h-4 w-4 accent-[#4e7b47]" />
@@ -136,7 +180,12 @@ export function VerifyCard({ l, commission }: { l: Listing; commission: number }
         />
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button className="h-10" disabled={pending} onClick={() => decide("approved")}>
+          <Button
+            className="h-10"
+            disabled={pending || !photosMatch || !inspected}
+            title={!photosMatch || !inspected ? "Tick both checks before approving" : undefined}
+            onClick={() => decide("approved")}
+          >
             Approve at {condition}/10
           </Button>
           <Button variant="secondary" className="h-10" disabled={pending} onClick={() => decide("rejected")}>
