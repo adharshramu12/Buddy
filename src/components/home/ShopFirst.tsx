@@ -39,7 +39,7 @@ export function quickShelves(all: Listing[]): QuickShelf[] {
 export function ShelfRail({ eyebrow, title, books, shelves, seeAll = "/explore" }: { eyebrow: string; title: string; books: Listing[]; shelves?: QuickShelf[]; seeAll?: string }) {
   if (!books.length) return null;
   return (
-    <section className="pb-10 pt-8 md:pt-12" aria-label={title}>
+    <section className="pb-10 pt-8 md:pt-12 lg:pt-4" aria-label={title}>
       <div className="shell">
         <div className="mb-5 flex items-end justify-between gap-6">
           <div>

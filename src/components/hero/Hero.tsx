@@ -78,18 +78,14 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
         onUpdate: (self) => (progress.current = self.progress),
       });
 
-      if (reduced || window.matchMedia(COMPACT_QUERY).matches) return;
-      gsap
-        .timeline({ scrollTrigger: { trigger: wrap.current, start: "top top", end: "bottom top", scrub: 0.6 } })
-        .to("[data-hint]", { opacity: 0, duration: 0.1 }, 0);
     },
     { scope: wrap, dependencies: [compact], revertOnUpdate: true },
   );
 
   return (
-    // Shorter than the screen (82svh on phones, clear of the tab bar) so the first row of books peeks in from below: it shows there's more,
+    // Shorter than the screen (82svh on phones, 66svh on laptops) so the first row of books peeks in from below: it shows there's more,
     // and the first thing a visitor scrolls to is something to buy.
-    <section ref={wrap} className="relative h-[82svh] min-h-[560px] md:h-[86svh] lg:h-[90svh] watch:h-auto watch:min-h-0 short:h-auto short:min-h-0" aria-label="Book Bee">
+    <section ref={wrap} className="relative h-[82svh] min-h-[560px] md:h-[86svh] lg:h-[66svh] lg:min-h-[500px] watch:h-auto watch:min-h-0 short:h-auto short:min-h-0" aria-label="Book Bee">
       <div className="relative h-full overflow-hidden watch:h-auto short:h-auto">
         {/* butter wash + warm light pool + a whisper of honeycomb, as on the mood board */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-butter/70 via-paper to-paper" />
@@ -98,7 +94,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
 
         {/* below lg the scene gets its own box above the copy so they never collide */}
         {!compact && (
-          <div className="absolute inset-x-0 top-14 h-[28%] max-h-[300px] watch:hidden short:hidden lg:inset-0 lg:max-h-none lg:top-0 lg:h-auto">
+          <div className="absolute inset-x-0 top-14 h-[28%] max-h-[300px] watch:hidden short:hidden lg:inset-0 lg:max-h-none lg:top-0 lg:h-auto lg:[mask-image:linear-gradient(to_bottom,black_72%,transparent)]">
             {show3D && <HeroScene books={books} progress={progress} />}
           </div>
         )}
@@ -109,7 +105,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
               <p data-fade className="eyebrow mb-4 lg:mb-[min(1.5rem,2.5vh)]">
                 Buy · Rent · Sell — Vijayawada
               </p>
-              <h1 className="display text-[clamp(2.9rem,min(8.4vw,12.5vh),8.5rem)]">
+              <h1 className="display text-[clamp(2.9rem,min(8.4vw,12.5vh),8.5rem)] lg:text-[clamp(3.5rem,min(6.2vw,10vh),7rem)]">
                 {HEADLINE.map((w, i) => (
                   <span key={w} className="mr-[0.22em] inline-block overflow-hidden pb-[0.08em] align-top last:mr-0">
                     <span data-word className={`inline-block ${i === 2 ? "italic text-honey-deep" : ""}`}>
@@ -118,7 +114,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
                   </span>
                 ))}
               </h1>
-              <p data-fade className="mt-4 max-w-[27rem] text-[1rem] leading-relaxed text-ink-soft sm:mt-6 sm:text-[1.1rem] lg:mt-[min(1.5rem,2.5vh)]">
+              <p data-fade className="mt-4 max-w-[28rem] text-pretty text-[1rem] leading-relaxed text-ink-soft sm:mt-6 sm:text-[1.1rem] lg:mt-[min(1.5rem,2.5vh)]">
                 Pre-loved books checked by hand, {stats.maxSaving >= 20 ? `up to ${stats.maxSaving}% below the cover price, ` : "at fair prices, "}
                 delivered to your door. Buy from {`₹${stats.cheapest}`}
                 {stats.cheapestRent ? `, rent from ₹${stats.cheapestRent}` : ""}.
@@ -135,7 +131,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
                 </Link>
               </div>
               {/* The three worries of a first second-hand purchase, answered before they're asked. */}
-              <ul data-fade className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[0.8rem] text-ink-soft sm:mt-6">
+              <ul data-fade className="mt-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[0.84rem] font-medium text-ink/75 sm:mt-6">
                 {["Checked by hand", "Cash on delivery", "At your door in 2–3 days"].map((t) => (
                   <li key={t} className="flex items-center gap-1.5">
                     <span aria-hidden className="grid h-4 w-4 place-items-center rounded-full bg-mint text-[0.6rem] text-moss">✓</span>
@@ -147,14 +143,7 @@ export function Hero({ books, stats }: { books: HeroBook[]; stats: HeroStats }) 
           </div>
         </div>
 
-        <div data-hint className="pointer-events-none absolute bottom-7 left-1/2 z-10 hidden -translate-x-1/2 flex-col items-center gap-2 text-xs text-mute md:flex short:hidden">
-          Scroll
-          <span className="block h-9 w-px overflow-hidden bg-line">
-            <span className="block h-1/2 w-px animate-[scrollhint_1.8s_ease-in-out_infinite] bg-ink/50" />
-          </span>
-        </div>
       </div>
-      <style>{`@keyframes scrollhint{0%{transform:translateY(-100%)}100%{transform:translateY(200%)}}`}</style>
     </section>
   );
 }
