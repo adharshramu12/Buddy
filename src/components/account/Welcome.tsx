@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { safeNext as safeNextPath } from "@/lib/safe-next";
 import { useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { gsap } from "gsap";
@@ -29,7 +30,8 @@ export function Welcome({ next, name: initialName, categories }: { next: string;
     gsap.fromTo(panel.current, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.7, ease: "expo.out" });
   }, [step]);
 
-  const safeNext = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/welcome") ? next : "/explore";
+  const safe = safeNextPath(next, "/explore");
+  const safeNext = safe.startsWith("/welcome") ? "/explore" : safe;
   const toggle = (slug: string) => setInterests((xs) => (xs.includes(slug) ? xs.filter((x) => x !== slug) : [...xs, slug]));
 
   const finish = (skip = false) =>

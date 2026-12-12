@@ -6,14 +6,15 @@ import { BeeIllustration } from "@/components/Logo";
 import { getFeatured } from "@/lib/data";
 import { getSessionUser } from "@/lib/supabase/server";
 import { getAuthProviders } from "@/lib/supabase/providers";
+import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 export default async function Login({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
-  const next = typeof sp.next === "string" ? sp.next : "/";
+  const next = safeNext(sp.next);
   const { user } = await getSessionUser();
-  if (user) redirect(next.startsWith("/") ? next : "/");
+  if (user) redirect(next);
   const [featured, providers] = await Promise.all([getFeatured(3), getAuthProviders()]);
   const books = featured.slice(0, 3);
 

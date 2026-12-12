@@ -3,12 +3,13 @@ import { redirect } from "next/navigation";
 import { Welcome } from "@/components/account/Welcome";
 import { getCategories } from "@/lib/data";
 import { getSessionUser } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/safe-next";
 
 export const metadata: Metadata = { title: "Welcome" };
 
 export default async function WelcomePage({ searchParams }: PageProps<"/welcome">) {
   const sp = await searchParams;
-  const next = typeof sp.next === "string" ? sp.next : "/explore";
+  const next = safeNext(sp.next, "/explore");
   const { supabase, user } = await getSessionUser();
   if (!supabase) redirect("/");
   if (!user) redirect("/login?next=/welcome");

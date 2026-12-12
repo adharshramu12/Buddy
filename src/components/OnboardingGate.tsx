@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-const SKIP = ["/welcome", "/admin", "/auth", "/login"];
+const SKIP = ["/welcome", "/admin", "/auth", "/login", "/reset-password"];
 
 /** Sends a brand-new account to the welcome screen once, then back where they were going. */
 export function OnboardingGate() {

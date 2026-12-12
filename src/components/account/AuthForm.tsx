@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import clsx from "clsx";
 import { getBrowserClient } from "@/lib/supabase/client";
 import type { AuthProviders } from "@/lib/supabase/providers";
+import { safeNext as toSafeNext } from "@/lib/safe-next";
 import { Button } from "../ui";
 
 type Tab = "email" | "phone";
@@ -15,7 +16,7 @@ export function AuthForm({ next, providers }: { next: string; providers: AuthPro
   const router = useRouter();
   const supabase = getBrowserClient();
   const [tab, setTab] = useState<Tab>("email");
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [mode, setMode] = useState<"in" | "up" | "reset">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -39,7 +40,7 @@ export function AuthForm({ next, providers }: { next: string; providers: AuthPro
       setMsg({ kind: "info", text: `Sent a fresh confirmation link to ${email}.` });
     });
 
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  const safeNext = toSafeNext(next);
   const done = () => {
     router.replace(safeNext);
     router.refresh();
@@ -61,6 +62,15 @@ export function AuthForm({ next, providers }: { next: string; providers: AuthPro
   const emailSubmit = () =>
     start(async () => {
       setMsg(null);
+      if (mode === "reset") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`,
+        });
+        if (error?.status === 429) return setMsg({ kind: "error", text: "Too many emails just now. Please wait a minute and try again." });
+        if (error && error.status !== 400 && error.status !== 404) return setMsg({ kind: "error", text: error.message });
+        // Same answer whether or not the email has an account, so nobody can use this to check who's signed up.
+        return setMsg({ kind: "info", text: `If ${email} has a Book Bee account, a link to choose a new password is on its way. It works once, for one hour.` });
+      }
       if (mode === "in") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error?.code === "email_not_confirmed") {
@@ -165,17 +175,38 @@ export function AuthForm({ next, providers }: { next: string; providers: AuthPro
               <span className="label">Email</span>
               <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
             </label>
-            <label className="block">
-              <span className="label">Password</span>
-              <input
-                className="field"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === "in" ? "current-password" : "new-password"}
-                required
-              />
-            </label>
+            {mode !== "reset" && (
+              <div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <label htmlFor="auth-password" className="label">
+                    Password
+                  </label>
+                  {mode === "in" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode("reset");
+                        setMsg(null);
+                        setUnconfirmed(false);
+                      }}
+                      className="text-xs font-medium text-ink-soft underline underline-offset-4 hover:text-ink"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-password"
+                  className="field"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === "in" ? "current-password" : "new-password"}
+                  minLength={mode === "up" ? 8 : undefined}
+                  required
+                />
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -203,15 +234,31 @@ export function AuthForm({ next, providers }: { next: string; providers: AuthPro
         )}
 
         <Button className="w-full" disabled={pending}>
-          {pending ? "One moment…" : tab === "phone" ? (otpSent ? "Verify and continue" : "Send code") : mode === "in" ? "Sign in" : "Create account"}
+          {pending
+            ? "One moment…"
+            : tab === "phone"
+              ? otpSent
+                ? "Verify and continue"
+                : "Send code"
+              : mode === "reset"
+                ? "Email me a reset link"
+                : mode === "in"
+                  ? "Sign in"
+                  : "Create account"}
         </Button>
       </form>
 
       {tab === "email" && (
         <p className="mt-6 text-center text-sm text-ink-soft">
-          {mode === "in" ? "New to Book Bee? " : "Already have an account? "}
-          <button onClick={() => setMode(mode === "in" ? "up" : "in")} className="font-medium text-ink underline underline-offset-4">
-            {mode === "in" ? "Create an account" : "Sign in"}
+          {mode === "in" ? "New to Book Bee? " : mode === "reset" ? "Remembered it? " : "Already have an account? "}
+          <button
+            onClick={() => {
+              setMode(mode === "in" ? "up" : "in");
+              setMsg(null);
+            }}
+            className="font-medium text-ink underline underline-offset-4"
+          >
+            {mode === "in" ? "Create an account" : "Back to sign in"}
           </button>
         </p>
       )}

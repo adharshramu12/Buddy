@@ -27,9 +27,9 @@ test.describe("storefront", () => {
 
   test("a book can be rented into the bag with fee and deposit shown separately", async ({ page }) => {
     await page.goto("/explore?mode=rent");
-    await page.locator('a[href^="/books/"]').first().click();
-    await expect(page).toHaveURL(/\/books\//);
     // First visits wait on the (free-tier, remote) database, so give the page time to stream in.
+    await page.locator('a[href^="/books/"]').first().click();
+    await expect(page).toHaveURL(/\/books\//, { timeout: 20_000 });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });
 
     const rentTab = page.getByRole("tab", { name: "Rent it" });

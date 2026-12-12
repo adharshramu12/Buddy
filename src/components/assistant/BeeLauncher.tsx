@@ -8,7 +8,7 @@ import { BeeGlyph } from "./BeeGlyph";
 // The chat panel (and its code) only downloads the first time someone opens it.
 const BeeChat = dynamic(() => import("./BeeChat").then((m) => m.BeeChat), { ssr: false });
 
-const HIDDEN_ON = ["/admin", "/login", "/auth", "/welcome", "/checkout"];
+const HIDDEN_ON = ["/admin", "/login", "/auth", "/welcome", "/checkout", "/reset-password"];
 
 /** Floating honey-bee button, bottom right, that opens the Bee assistant. */
 export function BeeLauncher() {
