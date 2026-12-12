@@ -5,7 +5,7 @@ test.describe("storefront", () => {
     await page.goto("/");
     await expect(page).toHaveTitle(/Book Bee/);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Books");
-    await expect(page.getByRole("link", { name: /Browse \d+ books/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Browse/ })).toBeVisible();
   });
 
   test("explore lists verified books and filters to rentals", async ({ page }) => {

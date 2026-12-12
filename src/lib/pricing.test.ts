@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTotals, dueDate, inr } from "./pricing";
+import { arrivesBy, computeTotals, dueDate, freeDeliveryGap, inr } from "./pricing";
 
 const settings = { deliveryFee: 40, freeDeliveryOver: 599, platformFeeRate: 0, sellerCommissionRate: 0.3 };
 
@@ -50,5 +50,18 @@ describe("helpers", () => {
   });
   it("computes due dates across month ends", () => {
     expect(dueDate(new Date("2026-01-25T10:00:00Z"), 14).toISOString().slice(0, 10)).toBe("2026-02-08");
+  });
+});
+
+describe("buying nudges", () => {
+  it("says how much more unlocks free delivery, ignoring deposits", () => {
+    expect(freeDeliveryGap([], settings)).toBe(0);
+    expect(freeDeliveryGap([{ kind: "buy", price: 449, rentalFee: null, deposit: null }], settings)).toBe(150);
+    expect(freeDeliveryGap([{ kind: "rent", price: null, rentalFee: 69, deposit: 500 }], settings)).toBe(530);
+    expect(freeDeliveryGap([{ kind: "buy", price: 599, rentalFee: null, deposit: null }], settings)).toBe(0);
+  });
+  it("promises the later of the 2-3 delivery days, in Vijayawada time", () => {
+    // 11 Dec 2026 20:00 UTC is already 12 Dec in India, so 3 days later is Tue 15 Dec.
+    expect(arrivesBy(new Date("2026-12-11T20:00:00Z"))).toMatch(/Tue.*15.*Dec/);
   });
 });

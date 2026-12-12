@@ -39,5 +39,19 @@ export function dueDate(from: Date, days: number) {
   return d;
 }
 
+/** Book Bee promises 2–3 days; the date shown is the later one, so it's a promise we keep. */
+export const DELIVERY_DAYS = 3;
+
+/** "Mon, 15 Dec": the latest day an order placed now arrives (Vijayawada time). */
+export function arrivesBy(from: Date) {
+  return dueDate(from, DELIVERY_DAYS).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}
+
+/** How much more the bag needs for free delivery; 0 when it's already free (or empty). */
+export function freeDeliveryGap(lines: PricedLine[], s: PlatformSettings) {
+  const t = computeTotals(lines, s);
+  return t.delivery > 0 ? Math.max(0, s.freeDeliveryOver - t.purchase - t.rentalFees) : 0;
+}
+
 export const fmtDate = (d: string | Date | null | undefined) =>
   d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";

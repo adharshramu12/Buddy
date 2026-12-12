@@ -152,7 +152,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
                   {l.seller.rating ? l.seller.rating.toFixed(1) : "New"}
                   {l.seller.rating ? <span className="text-sm text-mute">/10</span> : null}
                 </p>
-                <p className="text-xs text-mute">{l.seller.reviewCount} reviews</p>
+                <p className="text-xs text-mute">{l.seller.reviewCount} {l.seller.reviewCount === 1 ? "review" : "reviews"}</p>
               </div>
             </Link>
 

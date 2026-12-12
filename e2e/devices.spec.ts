@@ -26,19 +26,27 @@ test("hero adapts: simple layout on watches and landscape phones, 3D elsewhere",
   const compact = ["watch", "phone-landscape"].includes(info.project.name);
   const hero = page.locator('section[aria-label="Book Bee"]');
   const sectionHeight = await hero.evaluate((el) => el.getBoundingClientRect().height);
-  const pinned = await hero.locator("> div").first().evaluate((el) => getComputedStyle(el).position);
   const viewportHeight = page.viewportSize()!.height;
   if (compact) {
-    // Not pinned: normal scrolling, and no WebGL draining a small battery.
-    expect(pinned).toBe("static");
+    // No WebGL draining a small battery.
     await page.waitForTimeout(800);
     await expect(page.locator('section[aria-label="Book Bee"] canvas')).toHaveCount(0);
   } else {
-    expect(pinned).toBe("sticky");
-    expect(sectionHeight).toBeGreaterThan(viewportHeight * 2);
+    // Never taller than the screen: the books come right after it.
+    expect(sectionHeight).toBeLessThanOrEqual(viewportHeight + 1);
   }
   // The main call to action is reachable without horizontal scrolling.
-  await expect(page.getByRole("link", { name: /Browse \d+ books/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Browse/ })).toBeVisible();
+});
+
+test("real books with prices are within reach of the first screen", async ({ page }, info) => {
+  test.skip(["watch", "phone-landscape"].includes(info.project.name), "tiny screens stack everything");
+  await page.goto("/");
+  const firstBook = page.locator('section[aria-label="Pick your next read."] a[href^="/books/"]').first();
+  const top = await firstBook.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  // Within about one and a half screens, instead of eight.
+  expect(top).toBeLessThan(page.viewportSize()!.height * 1.5);
+  await expect(firstBook).toContainText("₹");
 });
 
 test("touch targets in the bottom tab bar are big enough", async ({ page }, info) => {

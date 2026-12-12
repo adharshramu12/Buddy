@@ -3,11 +3,12 @@ import { Hero } from "@/components/hero/Hero";
 import { Modes } from "@/components/home/Modes";
 import { DepositReceipt } from "@/components/home/DepositReceipt";
 import { FounderNote } from "@/components/home/FounderNote";
-import { BookCard } from "@/components/BookCard";
+import { ShelfRail, TrustStrip, quickShelves } from "@/components/home/ShopFirst";
 import { Reveal } from "@/components/Reveal";
 import { ArrowIcon } from "@/components/Icons";
 import { BeeIllustration } from "@/components/Logo";
 import { getListings, getReaderPrefs, getTrending } from "@/lib/data";
+import { savingVsCover } from "@/lib/price-guide";
 
 const VERIFY = [
   ["You submit", "Photos, title, the condition you think it's in, and your price."],
@@ -27,34 +28,31 @@ export default async function Home() {
   for (const l of all) counts.set(l.categoryGroup, (counts.get(l.categoryGroup) ?? 0) + 1);
   const heroBooks = [...featured, ...all.filter((l) => !featured.includes(l))].slice(0, 9);
   const rentExample = all.find((l) => l.mode !== "buy" && l.rentalFee && l.deposit) ?? null;
-  const cheapest = all.length ? Math.min(...all.map((l) => l.price ?? Infinity).filter(Number.isFinite)) : 0;
+  const minOf = (xs: (number | null)[]) => {
+    const ok = xs.filter((x): x is number => typeof x === "number" && x > 0);
+    return ok.length ? Math.min(...ok) : 0;
+  };
+  const cheapest = minOf(all.map((l) => (l.mode === "rent" ? null : l.price)));
+  const cheapestRent = minOf(all.map((l) => (l.mode === "buy" ? null : l.rentalFee)));
+  const maxSaving = Math.max(0, ...all.map((l) => (l.mode === "rent" ? 0 : savingVsCover(l.price, l.originalPrice) ?? 0)));
   const picks = me?.interests.length ? all.filter((l) => me.interests.includes(l.categorySlug)).slice(0, 8) : [];
 
   return (
     <>
       <Hero
         books={heroBooks.map((l) => ({ id: l.id, title: l.title, author: l.author }))}
-        stats={{ listings: all.length, cheapest: Number.isFinite(cheapest) ? cheapest : 0 }}
+        stats={{ listings: all.length, cheapest, cheapestRent, maxSaving }}
       />
 
+      {/* Books first: real covers and prices are the first thing a visitor scrolls to. */}
       {picks.length > 0 && (
-        <section className="shell pb-8 pt-20">
-          <div className="mb-10 flex items-end justify-between gap-6">
-            <div>
-              <p className="eyebrow mb-4">Picked for you</p>
-              <h2 className="display text-[clamp(2.2rem,4.4vw,3.6rem)]">Hello{me?.name ? `, ${me.name}` : ""}. These are your shelves.</h2>
-            </div>
-            <Link href="/profile#details" className="hidden text-sm font-medium hover:text-honey-deep sm:inline">
-              Change interests
-            </Link>
-          </div>
-          <Reveal className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-4">
-            {picks.map((l) => (
-              <BookCard key={l.id} l={l} />
-            ))}
-          </Reveal>
-        </section>
+        <ShelfRail eyebrow="Picked for you" title={`Hello${me?.name ? `, ${me.name}` : ""}. Your shelves.`} books={picks} seeAll="/explore" />
       )}
+      <ShelfRail eyebrow="On the shelf now" title="Pick your next read." books={featured} shelves={quickShelves(all)} />
+      <TrustStrip />
+
+      {/* --------------------------------------------------- trending (Upstash view counts) */}
+      {trending.length >= 3 && <ShelfRail eyebrow="Trending in Vijayawada" title="What readers are opening this week." books={trending} />}
 
       <Modes />
 
@@ -111,37 +109,6 @@ export default async function Home() {
             ))}
           </Reveal>
         </div>
-      </section>
-
-      {/* --------------------------------------------------- trending (Upstash view counts) */}
-      {trending.length >= 3 && (
-        <section className="shell pb-20">
-          <p className="eyebrow mb-4">Trending in Vijayawada</p>
-          <h2 className="display mb-10 text-[clamp(2.2rem,4.4vw,3.6rem)]">What readers are opening this week.</h2>
-          <Reveal className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-4">
-            {trending.map((l) => (
-              <BookCard key={l.id} l={l} />
-            ))}
-          </Reveal>
-        </section>
-      )}
-
-      {/* --------------------------------------------------- featured */}
-      <section className="shell">
-        <div className="mb-12 flex items-end justify-between gap-6">
-          <div>
-            <p className="eyebrow mb-4">On the shelf this week</p>
-            <h2 className="display text-[clamp(2.2rem,4.4vw,3.6rem)]">Freshly verified.</h2>
-          </div>
-          <Link href="/explore" className="hidden items-center gap-2 text-sm font-medium hover:text-honey-deep sm:inline-flex">
-            See all {all.length} <ArrowIcon width={16} height={16} />
-          </Link>
-        </div>
-        <Reveal className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-4">
-          {featured.map((l) => (
-            <BookCard key={l.id} l={l} />
-          ))}
-        </Reveal>
       </section>
 
       {/* --------------------------------------------------- categories */}

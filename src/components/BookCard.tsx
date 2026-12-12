@@ -2,6 +2,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { Listing } from "@/lib/types";
 import { inr } from "@/lib/pricing";
+import { savingVsCover } from "@/lib/price-guide";
 import { hash } from "@/lib/cover-style";
 import { Cover } from "./Cover";
 import { SaveButton } from "./SaveButton";
@@ -28,6 +29,7 @@ export function BookCard({ l }: { l: Listing }) {
   const canBuy = l.mode !== "rent";
   const canRent = l.mode !== "buy";
   const stage = STAGES[hash(l.id) % STAGES.length];
+  const saving = canBuy ? savingVsCover(l.price, l.originalPrice) : null;
   return (
     <div data-reveal className="relative">
     <Link
@@ -45,13 +47,24 @@ export function BookCard({ l }: { l: Listing }) {
       <div className="px-2 pb-2 pt-3.5">
         <p className="truncate font-medium leading-snug">{l.title}</p>
         <p className="truncate text-[0.8rem] text-mute">{l.author}</p>
-        <p className="mt-2 text-[0.92rem]">
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-[0.92rem]">
           {canBuy ? <span className="font-semibold">{inr(l.price)}</span> : <span className="font-semibold">{inr(l.rentalFee)}</span>}
-          {canBuy && canRent && <span className="text-mute"> · rent {inr(l.rentalFee)}</span>}
-          {!canBuy && <span className="text-mute"> / {l.rentalDays} days</span>}
+          {saving && (
+            <>
+              <span className="text-[0.78rem] text-mute line-through" aria-label={`Cover price ${inr(l.originalPrice)}`}>
+                {inr(l.originalPrice)}
+              </span>
+              <span className="text-[0.78rem] font-semibold text-moss">{saving}% off</span>
+            </>
+          )}
+          {!canBuy && <span className="text-mute">/ {l.rentalDays} days</span>}
         </p>
-        <div className="mt-2.5 flex flex-wrap gap-1">
-          <Tag tone="green">✓ Available</Tag>
+        <p className="text-[0.78rem] text-mute">
+          {canBuy && canRent ? `or rent for ${inr(l.rentalFee)}` : !canBuy && l.originalPrice ? `${inr(l.originalPrice)} to buy new` : "\u00a0"}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1">
+          {/* True for every listing: each one is a single physical copy. */}
+          <Tag tone="green">✓ Only 1 copy</Tag>
           {canRent && <Tag tone="honey">Rent</Tag>}
           <Tag>{(l.verifiedCondition ?? 0) >= 9 ? "Like new" : "Used"}</Tag>
         </div>

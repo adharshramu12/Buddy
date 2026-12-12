@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { toast } from "sonner";
 import type { CartKind, Listing } from "@/lib/types";
 import { useCart } from "@/lib/cart";
-import { dueDate, fmtDate, inr } from "@/lib/pricing";
+import { arrivesBy, dueDate, fmtDate, inr } from "@/lib/pricing";
 import { savingVsCover } from "@/lib/price-guide";
 import { Button } from "../ui";
 import { CheckIcon } from "../Icons";
@@ -152,6 +152,28 @@ export function PurchasePanel({ l, signedIn = true }: { l: Listing; signedIn?: b
             </>
           )}
         </div>
+
+        {available && (
+          // The questions people ask just before paying: when, how to pay, is it really this copy.
+          <ul className="mt-5 space-y-2.5 border-t border-line pt-5 text-sm">
+            <li className="flex gap-2.5">
+              <Tick />
+              <span>
+                Arrives by <strong className="font-semibold" suppressHydrationWarning>{arrivesBy(new Date())}</strong> in Vijayawada
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <Tick />
+              <span>Cash on delivery, UPI or card</span>
+            </li>
+            <li className="flex gap-2.5">
+              <Tick />
+              <span>
+                <strong className="font-semibold">Only 1 copy.</strong> You get this exact book, checked by us
+              </span>
+            </li>
+          </ul>
+        )}
       </div>
 
       {/* Phones: sticky action bar above the tab bar once the main panel scrolls away */}
@@ -183,5 +205,13 @@ export function PurchasePanel({ l, signedIn = true }: { l: Listing; signedIn?: b
         </div>
       )}
     </>
+  );
+}
+
+function Tick() {
+  return (
+    <span aria-hidden className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-mint text-[0.6rem] text-moss">
+      ✓
+    </span>
   );
 }
