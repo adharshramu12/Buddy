@@ -185,7 +185,10 @@ async function report(k: Key, status: "ok" | "limited" | "invalid" | "error", un
     p_limited_until: until?.toISOString() ?? null,
     p_error: error?.slice(0, 300) ?? null,
   });
-  if (changed && (status === "limited" || status === "invalid")) {
+  // Per-minute limits (a "slow down, retry in 2 s" 429) clear by themselves: Bee just uses the next
+  // key for a minute. Only alert for real outages: a rejected key, or a limit lasting 15 minutes or more.
+  const longLimit = status === "limited" && (!until || until.getTime() - Date.now() >= ALERT_LIMIT_MS);
+  if (changed && (status === "invalid" || longLimit)) {
     const what =
       status === "invalid"
         ? "was <b>rejected</b> (wrong, expired or revoked key). It is switched out until you fix it."
@@ -195,6 +198,7 @@ async function report(k: Key, status: "ok" | "limited" | "invalid" | "error", un
 }
 
 let lastAllFailedAlert = 0;
+const ALERT_LIMIT_MS = 15 * 60_000;
 
 async function callOne(k: Key, messages: ChatMessage[], tools: ToolSpec[] | undefined, opts: { maxTokens: number; temperature: number; timeoutMs: number }) {
   const ctrl = new AbortController();

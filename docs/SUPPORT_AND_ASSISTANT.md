@@ -19,7 +19,11 @@ How switching works:
 - Bee tries the keys top to bottom. **Use first**, ↑ and ↓ change the order; **Switch off** parks a key.
 - When a provider says a key is used up (HTTP 429, or 402 for no credit), the key is marked *Limit reached* until the time the provider gives (1 hour if it gives none), every server skips it, and Bee carries on with the next key in the same conversation. When the time passes it's used again automatically.
 - A rejected key (401/403: wrong, expired or revoked) is skipped until it passes **Test** again.
-- The team gets one Telegram message when a key hits its limit or is rejected, and one if every key fails. The admin menu shows a red badge on **AI keys** when something needs a person.
+- What happens on each failure: rate limit (429) → key rests until the provider's reset time (1 hour if it doesn't say);
+  out of credits (402) → rests 24 hours; wrong or revoked key (401/403) → switched out until you fix it; timeouts and
+  5xx → skipped for one minute. A resting key is still tried last if nothing else answers, and comes back by itself.
+- The team gets one Telegram message when a key is rejected or hits a limit lasting 15 minutes or more, and one
+  (at most every 30 minutes) if every key fails. Short per-minute pauses switch keys quietly. The admin menu shows a red badge on **AI keys** when something needs a person.
 - The env keys below still work as a backup, tried after every key on the page.
 
 How the keys stay safe: the app encrypts them with AES-256-GCM before they reach the database; the key and its hash columns aren't readable through the API by anyone; and only the server, which holds the decrypted key, can change a key's status.

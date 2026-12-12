@@ -35,7 +35,7 @@ export default async function AdminAiKeys() {
     <>
       <AdminHeader
         title="AI keys"
-        sub="Bee tries these keys from the top. When one runs out, it moves to the next on its own and the team gets a Telegram alert. Add, reorder or switch keys here, no redeploy needed."
+        sub="Bee tries these keys from the top. When one runs out, it moves to the next on its own. The team gets a Telegram alert when a key is rejected or its limit lasts 15 minutes or more (short per-minute pauses are handled quietly). Add, reorder or switch keys here, no redeploy needed."
       />
 
       {missingTable && (
