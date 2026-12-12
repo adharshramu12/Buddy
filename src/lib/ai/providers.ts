@@ -4,7 +4,7 @@ import { log } from "@/lib/log";
 import { SITE_URL } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { sendTelegram } from "@/lib/telegram";
-import { AI_PROVIDERS, DEFAULT_MODEL, classifyFailure, decryptKey, keyProof, type AiProviderId } from "./keys";
+import { AI_PROVIDERS, DEFAULT_MODEL, classifyFailure, decryptKey, keyProof, readerHash, readerProof, type AiProviderId } from "./keys";
 
 /**
  * One chat-completion call that survives a provider outage or a used-up key.
@@ -100,11 +100,46 @@ export function forgetAiKeys() {
   cache = null;
 }
 
+export interface StoredKeyRow {
+  id: string;
+  provider: string;
+  key_cipher: string;
+  model: string | null;
+  enabled: boolean;
+  status: string;
+  limited_until: string | null;
+  label: string;
+}
+
+type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }> };
+
+/**
+ * Reads the saved keys (still encrypted). Sends the server's reader proof; databases
+ * from before migration 1100 have the old no-argument function, so fall back to that.
+ */
+export async function readStoredKeys(supabase: Rpc) {
+  const proof = readerProof();
+  let res = await supabase.rpc("ai_keys_for_server", { p_proof: proof ?? "" });
+  if (res.error?.code === "PGRST202") res = await supabase.rpc("ai_keys_for_server");
+  return { rows: (res.data ?? []) as StoredKeyRow[], error: res.error };
+}
+
+/**
+ * Tells the database which server may read the keys (a hash of the reader proof).
+ * Only an admin's session can do this; it runs when an admin opens or changes AI keys.
+ */
+export async function registerKeyReader(supabase: Rpc) {
+  const proof = readerProof();
+  if (!proof) return;
+  const { error } = await supabase.rpc("ai_keys_set_reader", { p_hash: readerHash(proof) });
+  if (error && error.code !== "PGRST202") log.warn("ai_key_reader_register_failed", { code: error.code, message: error.message });
+}
+
 async function dbKeys(): Promise<Key[]> {
   try {
     const supabase = await createClient();
     if (!supabase) return [];
-    const { data, error } = await supabase.rpc("ai_keys_for_server");
+    const { rows: data, error } = await readStoredKeys(supabase as unknown as Rpc);
     if (error) {
       // PGRST202: migration 0900 not run yet. The env keys still work.
       if (error.code !== "PGRST202") log.warn("ai_keys_load_failed", { code: error.code, message: error.message });

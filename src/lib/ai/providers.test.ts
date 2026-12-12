@@ -189,3 +189,21 @@ describe("AI key rotation", () => {
     expect(calls).toEqual(["env-key"]);
   });
 });
+
+describe("reading saved keys", () => {
+  it("sends the server's reader proof, and falls back on databases from before migration 1100", async () => {
+    const m = await load();
+    const seen: unknown[] = [];
+    const db = {
+      rpc: async (_fn: string, args?: Record<string, unknown>) => {
+        seen.push(args);
+        return args ? { data: null, error: { code: "PGRST202", message: "no such function" } } : { data: [{ id: "k1" }], error: null };
+      },
+    };
+    const { rows: got, error } = await m.readStoredKeys(db);
+    expect(error).toBeNull();
+    expect(got.map((r) => r.id)).toEqual(["k1"]);
+    expect((seen[0] as { p_proof: string }).p_proof).toMatch(/^[0-9a-f]{64}$/);
+    expect(seen[1]).toBeUndefined();
+  });
+});

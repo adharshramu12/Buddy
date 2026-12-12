@@ -2,6 +2,7 @@ import { AdminHeader, Panel } from "@/components/admin/ui";
 import { AddAiKeyForm, AiKeyRow, type AiKeyView } from "@/components/admin/AiKeys";
 import { requireStaff } from "@/lib/admin";
 import { isKeyUsable } from "@/lib/ai/key-status";
+import { registerKeyReader } from "@/lib/ai/providers";
 import { AI_PROVIDERS, DEFAULT_MODEL, aiSecretReady, type AiProviderId } from "@/lib/ai/keys";
 
 export const metadata = { title: "AI keys" };
@@ -25,6 +26,8 @@ export default async function AdminAiKeys() {
   const missingTable = !!error && (error.code === "42P01" || error.code === "PGRST205");
   const keys = (data ?? []) as AiKeyView[];
   const secretReady = aiSecretReady();
+  // Lets this server (and only this server) read the saved keys. Admin-only, so it lives here.
+  if (secretReady && !missingTable) await registerKeyReader(supabase);
 
   const usable = (k: AiKeyView) => isKeyUsable(k);
   const answering = keys.find(usable);

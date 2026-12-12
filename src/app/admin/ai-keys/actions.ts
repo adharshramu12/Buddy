@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/admin";
-import { forgetAiKeys, testKey } from "@/lib/ai/providers";
+import { forgetAiKeys, readStoredKeys, registerKeyReader, testKey } from "@/lib/ai/providers";
 import { aiSecretReady, decryptKey, encryptKey, isAiProvider, keyHint, keyProof, AI_PROVIDERS } from "@/lib/ai/keys";
 
 export type KeyResult = { ok: true; message?: string } | { ok: false; error: string } | null;
@@ -50,6 +50,7 @@ export async function addAiKey(_: KeyResult, form: FormData): Promise<KeyResult>
   const ps = (rows ?? []).map((r) => r.priority as number);
   const priority = !ps.length ? 100 : first ? ps[0] - 10 : ps[ps.length - 1] + 10;
 
+  await registerKeyReader(supabase);
   const { error } = await supabase.from("ai_keys").insert({
     provider,
     label: label || `${AI_PROVIDERS[provider].name} key`,
@@ -115,9 +116,10 @@ export async function deleteAiKey(id: string): Promise<KeyResult> {
 export async function testAiKey(id: string): Promise<KeyResult> {
   const { supabase } = await requireAdmin();
   if (!isUuid(id)) return fail("Unknown key.");
-  const { data, error } = await supabase.rpc("ai_keys_for_server");
+  await registerKeyReader(supabase);
+  const { rows, error } = await readStoredKeys(supabase);
   if (error) return fail(error.message);
-  const row = (data as { id: string; provider: string; key_cipher: string; model: string | null }[]).find((r) => r.id === id);
+  const row = rows.find((r) => r.id === id);
   if (!row || !isAiProvider(row.provider)) return fail("Unknown key.");
   const key = decryptKey(row.key_cipher);
   if (!key) return fail("This server can't open this key: it was saved with a different AI_KEYS_SECRET. Remove it and add it again.");

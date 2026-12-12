@@ -186,7 +186,8 @@ export const reportSchema = z.object({
 export const cartLinesSchema = z
   .array(z.object({ listingId: uuid, kind: z.enum(["buy", "rent"]) }))
   .min(1, "Your bag is empty.")
-  .max(20, "That's a lot of books. Split it into two orders.");
+  .max(20, "That's a lot of books. Split it into two orders.")
+  .refine((lines) => new Set(lines.map((l) => l.listingId)).size === lines.length, "The same book is in your bag twice.");
 
 export const placeOrderSchema = z.object({
   lines: cartLinesSchema,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { classifyFailure, decryptKey, encryptKey, keyHint, keyProof, aiSecretReady } = await import("./keys");
+const { classifyFailure, decryptKey, encryptKey, keyHint, keyProof, aiSecretReady, readerHash, readerProof } = await import("./keys");
 
 const SECRET = "test-secret-that-is-at-least-32-characters-long";
 
@@ -60,5 +60,23 @@ describe("classifyFailure", () => {
   it("treats 402 as out of credit, and 5xx as a one-off error", () => {
     expect(classifyFailure(402, null).status).toBe("limited");
     expect(classifyFailure(503, null).status).toBe("error");
+  });
+});
+
+describe("AI key reader proof", () => {
+  it("exists only with a strong secret, is stable, and changes with the secret", () => {
+    vi.stubEnv("AI_KEYS_SECRET", "short");
+    expect(readerProof()).toBeNull();
+    vi.stubEnv("AI_KEYS_SECRET", SECRET);
+    const p = readerProof()!;
+    expect(p).toMatch(/^[0-9a-f]{64}$/);
+    expect(readerProof()).toBe(p);
+    expect(p).not.toContain(SECRET);
+    vi.stubEnv("AI_KEYS_SECRET", "a-completely-different-secret-of-32-chars!");
+    expect(readerProof()).not.toBe(p);
+  });
+  it("stores only a one-way hash, which matches what Postgres computes", () => {
+    // encode(sha256(convert_to('abc', 'UTF8')), 'hex')
+    expect(readerHash("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
 });

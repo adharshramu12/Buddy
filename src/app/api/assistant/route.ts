@@ -38,13 +38,22 @@ const schema = z.discriminatedUnion("action", [
   }),
 ]);
 
+/** "null" (sandboxed frames) or a malformed Origin must be refused, not crash the route. */
+function originHost(origin: string) {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 
 export async function POST(request: Request) {
   // Same-origin only: the widget is the only client.
   const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) return json({ error: "Forbidden" }, 403);
+  if (origin && originHost(origin) !== request.headers.get("host")) return json({ error: "Forbidden" }, 403);
 
   const raw = await request.text();
   if (raw.length > 6000) return json({ error: "Message too long" }, 413);

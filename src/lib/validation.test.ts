@@ -141,6 +141,10 @@ describe("orders and reviews", () => {
     expect(cartLinesSchema.safeParse([]).success).toBe(false);
     expect(cartLinesSchema.safeParse([{ ...line, kind: "steal" }]).success).toBe(false);
   });
+  it("refuses the same copy twice in one order", () => {
+    expect(cartLinesSchema.safeParse([line, { ...line, kind: "rent" }]).success).toBe(false);
+    expect(cartLinesSchema.safeParse([line, { ...line, listingId: "b00c0000-0000-4000-8000-000000000002" }]).success).toBe(true);
+  });
   it("requires a real address id and a known payment method", () => {
     expect(placeOrderSchema.safeParse({ lines: [line], addressId: "nope", method: "cod" }).success).toBe(false);
     expect(placeOrderSchema.safeParse({ lines: [line], addressId: line.listingId, method: "bitcoin" }).success).toBe(false);

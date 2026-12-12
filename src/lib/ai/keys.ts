@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 
 /**
  * AI keys added in /admin/ai-keys are encrypted here, with AES-256-GCM, before they reach
@@ -72,6 +72,18 @@ export function decryptKey(cipher: string): string | null {
 export const keyProof = (plain: string) => createHash("sha256").update(plain, "utf8").digest("hex");
 
 export const keyHint = (plain: string) => plain.slice(-4);
+
+/**
+ * Proves to the database that the caller is Book Bee's server, so nobody else can even
+ * download the encrypted keys. Derived from AI_KEYS_SECRET, which never leaves the server;
+ * the database only stores readerHash(), a one-way hash of it.
+ */
+export function readerProof(): string | null {
+  const k = secret();
+  return k ? createHmac("sha256", k).update("bookbee-ai-key-reader-v1").digest("hex") : null;
+}
+
+export const readerHash = (proof: string) => createHash("sha256").update(proof, "utf8").digest("hex");
 
 /** What a provider's error means for the key: wait, fix it, or just try the next one. */
 export function classifyFailure(status: number, retryAfter: string | null): { status: "limited" | "invalid" | "error"; until?: Date } {
